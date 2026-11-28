@@ -15,6 +15,7 @@ use App\Modules\Catalog\Http\Requests\SchedulePriceRequest;
 use App\Modules\Catalog\Http\Requests\SetPriceRequest;
 use App\Modules\Catalog\Http\Requests\StoreVariantRequest;
 use App\Shared\Domain\Money\Currency;
+use App\Shared\Infrastructure\Http\Versioning\VersionedRoute;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -48,7 +49,7 @@ final class VariantController
         [$product, $priceId] = $schedule($variant, $request->price(), $request->window(), $this->expectedVersion($request));
 
         return $this->productResponse($request, $product, 201)
-            ->header('Location', route('api.v1.variants.scheduled-prices.destroy', ['variant' => $variant, 'price' => $priceId]));
+            ->header('Location', VersionedRoute::url('variants.scheduled-prices.destroy', ['variant' => $variant, 'price' => $priceId]));
     }
 
     public function cancelScheduledPrice(Request $request, string $variant, string $price, CancelScheduledPrice $cancel): JsonResponse

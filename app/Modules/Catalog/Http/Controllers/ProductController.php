@@ -19,6 +19,7 @@ use App\Modules\Catalog\Infrastructure\Models\Product;
 use App\Shared\Infrastructure\Http\Resources\SparseFieldset;
 use App\Shared\Infrastructure\Http\Rfc3339;
 use App\Shared\Infrastructure\Http\SortParameter;
+use App\Shared\Infrastructure\Http\Versioning\VersionedRoute;
 use App\Shared\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -77,7 +78,7 @@ final class ProductController
         ));
 
         return $this->productResponse($request, $product, 201)
-            ->header('Location', route('api.v1.products.show', ['product' => $product->id]));
+            ->header('Location', VersionedRoute::url('products.show', ['product' => $product->id]));
     }
 
     public function update(UpdateProductRequest $request, string $product, UpdateProduct $update): JsonResponse

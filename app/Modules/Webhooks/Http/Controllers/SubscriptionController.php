@@ -18,6 +18,7 @@ use App\Modules\Webhooks\Infrastructure\Models\WebhookSubscription;
 use App\Shared\Application\Clock\Clock;
 use App\Shared\Infrastructure\Http\IfMatch;
 use App\Shared\Infrastructure\Http\SortParameter;
+use App\Shared\Infrastructure\Http\Versioning\VersionedRoute;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -58,7 +59,7 @@ final class SubscriptionController
         $subscription = $create($request->subscriptionData(), is_string($actor) ? $actor : null);
 
         return $this->respond($request, $subscription, 201)
-            ->header('Location', route('api.v1.webhooks.subscriptions.show', ['subscription' => $subscription->id]));
+            ->header('Location', VersionedRoute::url('webhooks.subscriptions.show', ['subscription' => $subscription->id]));
     }
 
     public function show(Request $request, string $subscription, FindSubscription $find): JsonResponse

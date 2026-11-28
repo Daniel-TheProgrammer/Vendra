@@ -21,6 +21,7 @@ use App\Modules\Orders\Infrastructure\Models\OrderEventRecord;
 use App\Shared\Infrastructure\Http\IfMatch;
 use App\Shared\Infrastructure\Http\Rfc3339;
 use App\Shared\Infrastructure\Http\SortParameter;
+use App\Shared\Infrastructure\Http\Versioning\VersionedRoute;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -64,7 +65,7 @@ final class OrderController
         $order = $place($request->toCommand($this->actorId($request)));
 
         return $this->orderResponse($request, $order, 201)
-            ->header('Location', route('api.v1.orders.show', ['order' => $order->id]));
+            ->header('Location', VersionedRoute::url('orders.show', ['order' => $order->id]));
     }
 
     public function cancel(Request $request, string $order, CancelOrder $cancel): JsonResponse

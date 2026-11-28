@@ -3,9 +3,24 @@
 What every endpoint has in common. Endpoint details are in the OpenAPI
 document; rate limits have [their own page](rate-limits.md).
 
+## Versions
+
+The version is the first path segment: `/api/v1`, `/api/v2`. v2 is v1 with
+`GET /tenant` returning the plan as an object with its rate limits; every
+other endpoint is the same in both. What changes need a new version, and how
+endpoints are retired, is [ADR 0013](adr/0013-api-versioning.md).
+
+A deprecated endpoint carries `Deprecation` (when it was deprecated),
+`Sunset` (when it goes) and `Link: <…>; rel="successor-version"`; after the
+sunset it answers `410 Gone`. Deprecated today:
+
+| Endpoint | Sunset | Successor |
+|---|---|---|
+| `GET /api/v1/tenant` | 2027-05-31 | `GET /api/v2/tenant` |
+
 ## Requests
 
-- **Base URL.** `/api/v1`. Bodies are JSON (`Content-Type: application/json`),
+- **Base URL.** `/api/v2` (or `/api/v1`). Bodies are JSON (`Content-Type: application/json`),
   except the product import (multipart, field `file`).
 - **Authentication.** `Authorization: Bearer <token>` with a personal access
   token or an API key (`vendra_sk_…`). The tenant is the token's; it is never

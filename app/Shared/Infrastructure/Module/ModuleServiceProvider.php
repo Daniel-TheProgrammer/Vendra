@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Shared\Infrastructure\Module;
 
 use App\Shared\Domain\Event\DomainEvent;
+use App\Shared\Infrastructure\Http\Versioning\ApiVersion;
 use App\Shared\Infrastructure\Outbox\EventRegistry;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
@@ -15,15 +16,15 @@ use Illuminate\Support\ServiceProvider;
  *
  * By convention a module may provide:
  *   Database/Migrations/   loaded automatically
- *   Http/routes.php        registered under the versioned API prefix with the "api" group
+ *   Http/routes.php        served under every API version (config api.versions)
+ *   Http/routes.<v>.php    what version <v> changes: routes it redeclares replace
+ *                          the inherited ones (ADR 0013)
  *   moduleCommands()       Artisan commands to register
  *   moduleEvents()         domain events, for the outbox relay to rebuild
  *   modulePolicies()       model => policy map
  */
 abstract class ModuleServiceProvider extends ServiceProvider
 {
-    protected const API_PREFIX = 'api/v1';
-
     abstract protected function moduleName(): string;
 
     public function boot(): void
@@ -35,10 +36,7 @@ abstract class ModuleServiceProvider extends ServiceProvider
         }
 
         if (is_file($base.'/Http/routes.php')) {
-            Route::middleware('api')
-                ->prefix(static::API_PREFIX)
-                ->name('api.v1.')
-                ->group($base.'/Http/routes.php');
+            $this->registerRoutes($base.'/Http');
         }
 
         $this->app->make(EventRegistry::class)->register(...$this->moduleEvents());
@@ -49,6 +47,26 @@ abstract class ModuleServiceProvider extends ServiceProvider
 
         if ($this->app->runningInConsole()) {
             $this->commands($this->moduleCommands());
+        }
+    }
+
+    /**
+     * Every version inherits the base routes; a version's own file comes
+     * after them, so a route it declares again (same method and URI) replaces
+     * the inherited one, name included.
+     */
+    private function registerRoutes(string $directory): void
+    {
+        foreach (array_filter(config()->array('api.versions', ['v1']), is_string(...)) as $version) {
+            $group = Route::middleware(['api', ApiVersion::class.':'.$version])
+                ->prefix('api/'.$version)
+                ->name('api.'.$version.'.');
+
+            $group->group($directory.'/routes.php');
+
+            if (is_file($directory.'/routes.'.$version.'.php')) {
+                $group->group($directory.'/routes.'.$version.'.php');
+            }
         }
     }
 

@@ -13,6 +13,7 @@ use App\Modules\Payments\Http\Resources\RefundResource;
 use App\Modules\Payments\Infrastructure\Models\Refund;
 use App\Shared\Domain\Money\Money;
 use App\Shared\Infrastructure\Http\SortParameter;
+use App\Shared\Infrastructure\Http\Versioning\VersionedRoute;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -81,7 +82,7 @@ final class RefundController
         );
 
         return $this->respond($request, $issued, 201)
-            ->header('Location', route('api.v1.refunds.show', ['refund' => $issued->id]));
+            ->header('Location', VersionedRoute::url('refunds.show', ['refund' => $issued->id]));
     }
 
     private function respond(Request $request, Refund $refund, int $status = 200): JsonResponse

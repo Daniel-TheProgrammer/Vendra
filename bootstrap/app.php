@@ -15,6 +15,7 @@ use App\Shared\Infrastructure\Http\Middleware\NegotiateContent;
 use App\Shared\Infrastructure\Http\Middleware\SecurityHeaders;
 use App\Shared\Infrastructure\Http\Middleware\ThrottleAnonymousClients;
 use App\Shared\Infrastructure\Http\Problem\ProblemRenderer;
+use App\Shared\Infrastructure\Http\Versioning\AnnounceDeprecation;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -43,7 +44,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // Accept headers. Routes that differ replace LimitRequestSize or
         // NegotiateContent with a parameterised copy (docs/api-conventions.md).
         $middleware->api(
-            append: [ConditionalGet::class],
+            append: [AnnounceDeprecation::class, ConditionalGet::class],
             prepend: [ThrottleAnonymousClients::class, LimitRequestSize::class, NegotiateContent::class],
         );
 
