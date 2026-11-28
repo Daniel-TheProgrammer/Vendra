@@ -20,6 +20,7 @@ use App\Modules\Orders\Infrastructure\Models\Order;
 use App\Modules\Orders\Infrastructure\Models\OrderEventRecord;
 use App\Shared\Infrastructure\Http\IfMatch;
 use App\Shared\Infrastructure\Http\Rfc3339;
+use App\Shared\Infrastructure\Http\SortParameter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -47,6 +48,7 @@ final class OrderController
             placedTo: isset($filters['placed_to']) ? Rfc3339::parse($request->string('placed_to')->value()) : null,
             perPage: $request->integer('per_page', 25),
             cursor: isset($filters['cursor']) ? $request->string('cursor')->value() : null,
+            sort: SortParameter::fromRequest($request, ListOrders::SORTABLE),
         );
 
         return OrderResource::collection($page)->response($request);

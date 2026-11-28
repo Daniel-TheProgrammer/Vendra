@@ -10,6 +10,7 @@ use App\Modules\Catalog\Application\Queries\ListStockMovements;
 use App\Modules\Catalog\Http\Requests\AdjustStockRequest;
 use App\Modules\Catalog\Http\Resources\StockLevelResource;
 use App\Modules\Catalog\Http\Resources\StockMovementResource;
+use App\Shared\Infrastructure\Http\SortParameter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -31,7 +32,12 @@ final class StockController
             'cursor' => ['sometimes', 'string', 'max:512'],
         ]);
 
-        $page = $list($variant, $request->integer('per_page', 50), $request->filled('cursor') ? $request->string('cursor')->value() : null);
+        $page = $list(
+            $variant,
+            $request->integer('per_page', 50),
+            $request->filled('cursor') ? $request->string('cursor')->value() : null,
+            SortParameter::fromRequest($request, ListStockMovements::SORTABLE),
+        );
 
         return StockMovementResource::collection($page)->response($request);
     }

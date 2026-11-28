@@ -12,6 +12,7 @@ use App\Modules\Payments\Domain\RefundStatus;
 use App\Modules\Payments\Http\Resources\RefundResource;
 use App\Modules\Payments\Infrastructure\Models\Refund;
 use App\Shared\Domain\Money\Money;
+use App\Shared\Infrastructure\Http\SortParameter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -37,6 +38,7 @@ final class RefundController
             status: $request->enum('status', RefundStatus::class),
             perPage: $request->integer('per_page', 25),
             cursor: isset($filters['cursor']) ? $request->string('cursor')->value() : null,
+            sort: SortParameter::fromRequest($request, ListRefunds::SORTABLE),
         );
 
         return RefundResource::collection($page->through(static fn (Refund $refund): RefundResource => new RefundResource($refund)))->response($request);

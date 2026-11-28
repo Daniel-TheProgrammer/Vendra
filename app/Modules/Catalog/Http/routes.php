@@ -7,6 +7,7 @@ use App\Modules\Catalog\Http\Controllers\ProductImportController;
 use App\Modules\Catalog\Http\Controllers\StockController;
 use App\Modules\Catalog\Http\Controllers\VariantController;
 use App\Shared\Domain\Money\Currency;
+use App\Shared\Infrastructure\Http\Middleware\LimitRequestSize;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -23,7 +24,11 @@ Route::middleware(['auth:sanctum,api-key', 'tenant'])->group(function (): void {
 
     Route::middleware(['permission:catalog.manage', 'idempotent'])->group(function (): void {
         Route::post('products', [ProductController::class, 'store'])->name('products.store');
-        Route::post('products/import', [ProductImportController::class, 'store'])->name('products.import');
+        // The CSV upload, plus room for the multipart envelope.
+        Route::post('products/import', [ProductImportController::class, 'store'])
+            ->withoutMiddleware(LimitRequestSize::class)
+            ->middleware(LimitRequestSize::class.':'.(config()->integer('catalog.imports.max_kilobytes', 5120) + 64))
+            ->name('products.import');
         Route::get('imports/{import}', [ProductImportController::class, 'show'])->whereUuid('import')->name('imports.show');
         Route::patch('products/{product}', [ProductController::class, 'update'])->whereUuid('product')->name('products.update');
         Route::post('products/{product}/archive', [ProductController::class, 'archive'])->whereUuid('product')->name('products.archive');

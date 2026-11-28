@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Modules\Ledger\Application\Queries;
 
 use App\Modules\Ledger\Infrastructure\Models\JournalEntryRecord;
+use App\Shared\Application\Query\CursorPage;
+use App\Shared\Application\Query\Sort;
 use DateTimeInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\CursorPaginator;
@@ -17,6 +19,8 @@ final readonly class ListEntries
 {
     public const MAX_PER_PAGE = 100;
 
+    public const SORTABLE = ['created_at', 'posted_at'];
+
     /**
      * @return CursorPaginator<int, JournalEntryRecord>
      */
@@ -27,11 +31,12 @@ final readonly class ListEntries
         ?DateTimeInterface $postedTo = null,
         int $perPage = 25,
         ?string $cursor = null,
+        ?Sort $sort = null,
     ): CursorPaginator {
-        return self::filtered($referenceType, $referenceId, $postedFrom, $postedTo)
-            ->with('lines.account', 'reversedBy')
-            ->orderByDesc('id')
-            ->cursorPaginate(min(max($perPage, 1), self::MAX_PER_PAGE), ['*'], 'cursor', $cursor);
+        $query = self::filtered($referenceType, $referenceId, $postedFrom, $postedTo)
+            ->with('lines.account', 'reversedBy');
+
+        return CursorPage::of(($sort ?? $this->defaultSort())->applyTo($query), $perPage, self::MAX_PER_PAGE, $cursor);
     }
 
     /**
@@ -44,5 +49,10 @@ final readonly class ListEntries
             ->when($referenceId, static fn (Builder $query, string $id) => $query->where('reference_id', $id))
             ->when($postedFrom, static fn (Builder $query, DateTimeInterface $from) => $query->where('posted_at', '>=', $from->format('Y-m-d H:i:s.uP')))
             ->when($postedTo, static fn (Builder $query, DateTimeInterface $to) => $query->where('posted_at', '<', $to->format('Y-m-d H:i:s.uP')));
+    }
+
+    private function defaultSort(): Sort
+    {
+        return Sort::parse('-created_at', self::SORTABLE);
     }
 }

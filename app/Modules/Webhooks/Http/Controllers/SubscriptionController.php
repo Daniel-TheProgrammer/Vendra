@@ -17,6 +17,7 @@ use App\Modules\Webhooks\Http\Resources\SubscriptionResource;
 use App\Modules\Webhooks\Infrastructure\Models\WebhookSubscription;
 use App\Shared\Application\Clock\Clock;
 use App\Shared\Infrastructure\Http\IfMatch;
+use App\Shared\Infrastructure\Http\SortParameter;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -45,6 +46,7 @@ final class SubscriptionController
             status: $request->enum('status', SubscriptionStatus::class),
             perPage: $request->integer('per_page', 25),
             cursor: isset($filters['cursor']) ? $request->string('cursor')->value() : null,
+            sort: SortParameter::fromRequest($request, ListSubscriptions::SORTABLE),
         );
 
         return SubscriptionResource::collection($page->through(static fn (WebhookSubscription $s): SubscriptionResource => new SubscriptionResource($s)))->response($request);

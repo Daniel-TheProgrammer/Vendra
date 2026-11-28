@@ -8,7 +8,11 @@ use App\Http\Middleware\TrustProxies;
 use App\Shared\Domain\Exception\DomainException;
 use App\Shared\Infrastructure\Http\Idempotency\EnforceIdempotency;
 use App\Shared\Infrastructure\Http\Middleware\AssignRequestId;
+use App\Shared\Infrastructure\Http\Middleware\ConditionalGet;
 use App\Shared\Infrastructure\Http\Middleware\ForceJsonResponse;
+use App\Shared\Infrastructure\Http\Middleware\LimitRequestSize;
+use App\Shared\Infrastructure\Http\Middleware\NegotiateContent;
+use App\Shared\Infrastructure\Http\Middleware\SecurityHeaders;
 use App\Shared\Infrastructure\Http\Middleware\ThrottleAnonymousClients;
 use App\Shared\Infrastructure\Http\Problem\ProblemRenderer;
 use Illuminate\Foundation\Application;
@@ -29,12 +33,19 @@ return Application::configure(basePath: dirname(__DIR__))
         // still get a correlation id and a JSON problem response.
         $middleware->prepend([
             AssignRequestId::class,
+            SecurityHeaders::class,
             ForceJsonResponse::class,
         ]);
 
         $middleware->replace(BaseTrustProxies::class, TrustProxies::class);
 
-        $middleware->api(prepend: [ThrottleAnonymousClients::class]);
+        // Cheap refusals first: abusive clients, oversized bodies, unacceptable
+        // Accept headers. Routes that differ replace LimitRequestSize or
+        // NegotiateContent with a parameterised copy (docs/api-conventions.md).
+        $middleware->api(
+            append: [ConditionalGet::class],
+            prepend: [ThrottleAnonymousClients::class, LimitRequestSize::class, NegotiateContent::class],
+        );
 
         // "tenant" after authentication: who the tenant is, then its plan limits.
         $middleware->group('tenant', [

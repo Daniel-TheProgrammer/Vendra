@@ -15,9 +15,13 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class ForceJsonResponse
 {
+    /** What the client sent, for content negotiation (NegotiateContent). */
+    public const ORIGINAL_ACCEPT = 'original_accept';
+
     public function handle(Request $request, Closure $next): Response
     {
         if ($request->is('api/*')) {
+            $request->attributes->set(self::ORIGINAL_ACCEPT, $request->headers->get('Accept'));
             $request->headers->set('Accept', 'application/json');
         }
 

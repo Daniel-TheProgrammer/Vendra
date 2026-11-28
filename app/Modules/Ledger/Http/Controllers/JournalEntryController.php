@@ -14,6 +14,7 @@ use App\Modules\Ledger\Infrastructure\Models\JournalEntryRecord;
 use App\Modules\Ledger\Infrastructure\Models\JournalLineRecord;
 use App\Shared\Domain\Money\Money;
 use App\Shared\Infrastructure\Http\Rfc3339;
+use App\Shared\Infrastructure\Http\SortParameter;
 use App\Shared\Tenancy\TenantContext;
 use DateTimeInterface;
 use Illuminate\Http\JsonResponse;
@@ -36,6 +37,7 @@ final class JournalEntryController
             postedTo: $filters['posted_to'],
             perPage: $request->integer('per_page', 25),
             cursor: $request->filled('cursor') ? $request->string('cursor')->value() : null,
+            sort: SortParameter::fromRequest($request, ListEntries::SORTABLE),
         );
 
         return JournalEntryResource::collection($page->through(static fn (JournalEntryRecord $entry): JournalEntryResource => new JournalEntryResource($entry)))

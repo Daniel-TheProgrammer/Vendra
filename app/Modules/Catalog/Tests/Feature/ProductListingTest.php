@@ -142,4 +142,50 @@ final class ProductListingTest extends TestCase
 
         self::assertSame(['Red Tee'], $this->names('?sku=tee-red-m'));
     }
+
+    #[Test]
+    public function lists_sort_by_the_fields_they_allow_and_page_through_any_order(): void
+    {
+        foreach (['Cedar', 'Alder', 'Birch', 'Elm', 'Alder'] as $n => $name) {
+            $this->create($name, 'TREE-'.$n);
+        }
+
+        // Newest first unless asked otherwise.
+        self::assertSame(['Alder', 'Elm', 'Birch', 'Alder', 'Cedar'], $this->names(''));
+        self::assertSame(['Cedar', 'Alder', 'Birch', 'Elm', 'Alder'], $this->names('?sort=created_at'));
+        self::assertSame(['Elm', 'Cedar', 'Birch', 'Alder', 'Alder'], $this->names('?sort=-name'));
+
+        // Two per page by name: ties on "Alder" are broken by the key, so no
+        // page repeats or skips one.
+        $seen = [];
+        $query = '?sort=name&per_page=2';
+
+        do {
+            $page = $this->getJson('/api/v1/products'.$query)->assertOk();
+            $seen = [...$seen, ...array_column((array) $page->json('data'), 'name')];
+            $next = $page->json('meta.next_cursor');
+            $query = '?sort=name&per_page=2&cursor='.(is_string($next) ? $next : '');
+        } while (is_string($next));
+
+        self::assertSame(['Alder', 'Alder', 'Birch', 'Cedar', 'Elm'], $seen);
+    }
+
+    #[Test]
+    public function a_bad_sort_or_a_cursor_from_another_sort_is_refused(): void
+    {
+        $this->create('One', 'ONE-1');
+        $this->create('Two', 'TWO-1');
+
+        $this->getJson('/api/v1/products?sort=price')
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.sort.0', 'Cannot sort by "price". Sortable fields: created_at, updated_at, name.');
+        $this->getJson('/api/v1/products?sort=name,-name')->assertUnprocessable()->assertJsonStructure(['errors' => ['sort']]);
+
+        $cursor = $this->getJson('/api/v1/products?per_page=1')->assertOk()->json('meta.next_cursor');
+        self::assertIsString($cursor);
+
+        $this->getJson('/api/v1/products?per_page=1&sort=name&cursor='.$cursor)
+            ->assertStatus(400)
+            ->assertJsonPath('type', 'urn:problem-type:invalid-cursor');
+    }
 }
