@@ -63,6 +63,12 @@ return [
     'url' => env('APP_URL', 'http://localhost'),
 
     /*
+    | Load balancers in front of the app (addresses or CIDRs, comma-separated,
+    | or "*"), whose X-Forwarded-* headers are believed. Empty: none.
+    */
+    'trusted_proxies' => env('TRUSTED_PROXIES'),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------

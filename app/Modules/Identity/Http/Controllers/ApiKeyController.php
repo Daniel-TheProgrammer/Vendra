@@ -43,6 +43,7 @@ final class ApiKeyController
             name: $request->keyName(),
             scopes: $request->scopes(),
             ttlDays: $request->ttlDays(),
+            requestsPerMinute: $request->requestsPerMinute(),
         ));
 
         return $this->issued($request, $issued);

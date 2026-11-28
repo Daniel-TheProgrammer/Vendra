@@ -27,6 +27,15 @@ abstract class TestCase extends BaseTestCase
      */
     protected bool $sendIdempotencyKeys = true;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Rate limit buckets live in Redis and survive the test; a prefix per
+        // test keeps every test's tenants and its 127.0.0.1 apart from the rest.
+        config(['rate_limits.key_prefix' => 'rate-limit:test:'.Str::lower(Str::random(12)).':']);
+    }
+
     /**
      * @param  array<string, mixed>  $parameters
      * @param  array<string, mixed>  $cookies

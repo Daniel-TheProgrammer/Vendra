@@ -2,15 +2,19 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\EnforceRateLimits;
 use App\Http\Middleware\ResolveTenant;
+use App\Http\Middleware\TrustProxies;
 use App\Shared\Domain\Exception\DomainException;
 use App\Shared\Infrastructure\Http\Idempotency\EnforceIdempotency;
 use App\Shared\Infrastructure\Http\Middleware\AssignRequestId;
 use App\Shared\Infrastructure\Http\Middleware\ForceJsonResponse;
+use App\Shared\Infrastructure\Http\Middleware\ThrottleAnonymousClients;
 use App\Shared\Infrastructure\Http\Problem\ProblemRenderer;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Middleware\TrustProxies as BaseTrustProxies;
 use Illuminate\Http\Request;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -28,8 +32,17 @@ return Application::configure(basePath: dirname(__DIR__))
             ForceJsonResponse::class,
         ]);
 
+        $middleware->replace(BaseTrustProxies::class, TrustProxies::class);
+
+        $middleware->api(prepend: [ThrottleAnonymousClients::class]);
+
+        // "tenant" after authentication: who the tenant is, then its plan limits.
+        $middleware->group('tenant', [
+            ResolveTenant::class,
+            EnforceRateLimits::class,
+        ]);
+
         $middleware->alias([
-            'tenant' => ResolveTenant::class,
             // Last in a route's stack: after authentication, tenant and permission.
             'idempotent' => EnforceIdempotency::class,
         ]);

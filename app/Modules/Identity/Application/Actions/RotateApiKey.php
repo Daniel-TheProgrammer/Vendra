@@ -15,7 +15,7 @@ use App\Shared\Domain\Exception\EntityNotFound;
 use Illuminate\Contracts\Config\Repository as Config;
 
 /**
- * Issues a successor with the same name, scopes and lifetime, and lets the
+ * Issues a successor with the same name, scopes, rate limit and lifetime, and lets the
  * old key live for a grace period so running deployments can switch over.
  */
 final readonly class RotateApiKey
@@ -54,6 +54,7 @@ final readonly class RotateApiKey
                 createdBy: $actorId,
                 expiresAt: $lifetime === null ? null : $now->add($lifetime),
                 rotatedFromId: $old->id,
+                requestsPerMinute: $old->requests_per_minute,
             );
 
             $graceEndsAt = $now->addHours($this->graceHours());

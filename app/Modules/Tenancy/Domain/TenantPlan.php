@@ -11,7 +11,7 @@ enum TenantPlan: string
     case Enterprise = 'enterprise';
 
     /**
-     * API requests per minute the plan allows. Enforced from Phase 9 onward.
+     * Sustained API requests per minute, for the whole tenant (docs/rate-limits.md).
      */
     public function requestsPerMinute(): int
     {
@@ -20,5 +20,15 @@ enum TenantPlan: string
             self::Pro => 600,
             self::Enterprise => 3000,
         };
+    }
+
+    /**
+     * Requests a tenant may make at once after a quiet spell: a full minute's
+     * allowance. Higher bursts would let a client front-load far more than its
+     * plan in the first seconds of every minute.
+     */
+    public function burst(): int
+    {
+        return $this->requestsPerMinute();
     }
 }

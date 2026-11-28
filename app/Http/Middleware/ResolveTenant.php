@@ -22,6 +22,9 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final readonly class ResolveTenant
 {
+    /** Request attribute holding the resolved TenantSnapshot, for later middleware. */
+    public const ATTRIBUTE = 'tenant';
+
     public function __construct(
         private ResolvePrincipalTenant $principalTenant,
         private FindTenant $findTenant,
@@ -42,6 +45,7 @@ final readonly class ResolveTenant
         }
 
         $this->context->set($tenant->id);
+        $request->attributes->set(self::ATTRIBUTE, $tenant);
 
         try {
             return $next($request);

@@ -23,6 +23,8 @@ final class CreateApiKeyRequest extends FormRequest
             'scopes' => ['required', 'array', 'min:1'],
             'scopes.*' => ['required', 'string', 'distinct', Rule::in(ApiScope::values())],
             'expires_in_days' => ['nullable', 'integer', 'min:1', 'max:'.(is_numeric($max) ? (int) $max : 730)],
+            // Above the tenant plan it has no effect: the plan limit still applies.
+            'requests_per_minute' => ['nullable', 'integer', 'min:1', 'max:100000'],
         ];
     }
 
@@ -39,6 +41,11 @@ final class CreateApiKeyRequest extends FormRequest
         $values = $this->array('scopes');
 
         return array_values(array_map(static fn (mixed $value): ApiScope => ApiScope::from((string) $value), $values));
+    }
+
+    public function requestsPerMinute(): ?int
+    {
+        return $this->filled('requests_per_minute') ? $this->integer('requests_per_minute') : null;
     }
 
     public function ttlDays(): ?int

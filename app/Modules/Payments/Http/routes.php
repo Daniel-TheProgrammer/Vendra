@@ -6,6 +6,7 @@ use App\Modules\Payments\Http\Controllers\PaymentAccountController;
 use App\Modules\Payments\Http\Controllers\PaymentIntentController;
 use App\Modules\Payments\Http\Controllers\RefundController;
 use App\Modules\Payments\Http\Controllers\StripeWebhookController;
+use App\Shared\Infrastructure\Http\Middleware\ThrottleAnonymousClients;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -37,6 +38,9 @@ Route::middleware(['auth:sanctum,api-key', 'tenant'])->group(function (): void {
 /*
  * Inbound gateway webhooks: no authentication, no tenant middleware. The
  * signature is the credential and the tenant comes from the account the
- * event names (ReceiveStripeEvent).
+ * event names (ReceiveStripeEvent). Stripe delivers bursts from a handful of
+ * addresses, so the anonymous per-IP limit does not apply.
  */
-Route::post('webhooks/stripe', StripeWebhookController::class)->name('webhooks.stripe');
+Route::post('webhooks/stripe', StripeWebhookController::class)
+    ->withoutMiddleware(ThrottleAnonymousClients::class)
+    ->name('webhooks.stripe');
