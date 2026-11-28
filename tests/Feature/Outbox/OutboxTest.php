@@ -12,6 +12,7 @@ use App\Modules\Catalog\Domain\Events\StockAdjusted;
 use App\Modules\Orders\Domain\Events\OrderCancelled;
 use App\Modules\Orders\Domain\Events\OrderFulfilled;
 use App\Modules\Orders\Domain\Events\OrderPaid;
+use App\Modules\Orders\Domain\Events\OrderPaymentRequested;
 use App\Modules\Orders\Domain\Events\OrderPlaced;
 use App\Modules\Orders\Domain\Events\OrderRefunded;
 use App\Modules\Payments\Domain\Events\PaymentCaptured;
@@ -280,7 +281,8 @@ final class OutboxTest extends TestCase
             new PriceChanged($t, 'p-1', 4, $at, 'v-1', Currency::EUR),
             new StockAdjusted($t, 'v-1', -2, 8, 5, 'damaged', $at),
             new OrderPlaced($t, 'o-1', 1, $at),
-            new OrderPaid($t, 'o-1', 2, $at),
+            new OrderPaymentRequested($t, 'o-1', 2, $at),
+            new OrderPaid($t, 'o-1', 3, $at),
             new OrderFulfilled($t, 'o-1', 3, $at),
             new OrderCancelled($t, 'o-1', 2, $at),
             new OrderRefunded($t, 'o-1', 4, $at),

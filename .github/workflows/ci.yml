@@ -90,9 +90,25 @@ jobs:
           --health-timeout 3s
           --health-retries 10
 
+      # The search isolation tests run against the real engine (Phase 8).
+      meilisearch:
+        image: getmeili/meilisearch:v1.12
+        env:
+          MEILI_MASTER_KEY: ci-master-key-not-a-secret
+          MEILI_ENV: development
+          MEILI_NO_ANALYTICS: "true"
+        ports: ["7700:7700"]
+        options: >-
+          --health-cmd "curl -fsS http://127.0.0.1:7700/health"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
     env:
       DB_HOST: 127.0.0.1
       REDIS_HOST: 127.0.0.1
+      MEILISEARCH_HOST: http://127.0.0.1:7700
+      MEILISEARCH_KEY: ci-master-key-not-a-secret
 
     steps:
       - uses: actions/checkout@v4
