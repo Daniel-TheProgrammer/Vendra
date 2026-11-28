@@ -31,6 +31,7 @@ final class ApiKeyResource extends ApiResource
             'name' => $key->name,
             'prefix' => $key->prefix,
             'scopes' => $key->scopes,
+            'requests_per_minute' => $key->requests_per_minute,
             'status' => match (true) {
                 $key->revoked_at !== null => 'revoked',
                 $key->expires_at !== null && $key->expires_at->isPast() => 'expired',

@@ -18,11 +18,16 @@ use App\Shared\Infrastructure\Outbox\OutboxRelay;
 use App\Shared\Infrastructure\Outbox\PruneOutboxCommand;
 use App\Shared\Infrastructure\Outbox\RelayOutboxCommand;
 use App\Shared\Infrastructure\Persistence\BlueprintMacros;
+use App\Shared\Infrastructure\RateLimiting\RedisTokenBuckets;
+use App\Shared\Infrastructure\RateLimiting\TokenBuckets;
 use App\Shared\Tenancy\Rls\SyncTenantSessionVariable;
 use App\Shared\Tenancy\TenantContext;
 use App\Shared\Tenancy\TenantContextChanged;
 use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Contracts\Redis\Factory as Redis;
 use Illuminate\Database\Events\ConnectionEstablished;
 use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\Date;
@@ -40,6 +45,17 @@ final class SharedServiceProvider extends ServiceProvider
         $this->app->singleton(EventRegistry::class);
         $this->app->singleton(EventRecorder::class, OutboxRecorder::class);
         $this->app->singleton(OutboxRelay::class);
+
+        $this->app->singleton(TokenBuckets::class, static function (Application $app): RedisTokenBuckets {
+            $config = $app->make(Config::class);
+
+            return new RedisTokenBuckets(
+                $app->make(Redis::class),
+                $app->make(Clock::class),
+                (string) $config->get('rate_limits.redis_connection', 'default'),
+                (string) $config->get('rate_limits.key_prefix', 'rate-limit:'),
+            );
+        });
 
         Date::use(CarbonImmutable::class);
     }

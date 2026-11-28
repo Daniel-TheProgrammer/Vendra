@@ -28,6 +28,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property list<string> $scopes
  * @property string|null $created_by
  * @property string|null $rotated_from_id
+ * @property int|null $requests_per_minute
  * @property CarbonImmutable|null $last_used_at
  * @property CarbonImmutable|null $expires_at
  * @property CarbonImmutable|null $expiry_notified_at
@@ -51,6 +52,7 @@ final class ApiKey extends Model implements Authenticatable
         'created_by',
         'rotated_from_id',
         'expires_at',
+        'requests_per_minute',
     ];
 
     protected $hidden = [

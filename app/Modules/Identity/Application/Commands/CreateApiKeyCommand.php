@@ -17,5 +17,7 @@ final readonly class CreateApiKeyCommand
         public string $name,
         public array $scopes,
         public ?int $ttlDays,
+        // Null: the default share of the tenant plan (config/rate_limits.php).
+        public ?int $requestsPerMinute = null,
     ) {}
 }

@@ -20,13 +20,13 @@ final readonly class CreateApiKey
 
     public function __invoke(CreateApiKeyCommand $command): IssuedApiKey
     {
-
         $issued = $this->issuer->issue(
             tenantId: $command->tenantId,
             name: $command->name,
             scopes: $command->scopes,
             createdBy: $command->actorId,
             expiresAt: $command->ttlDays === null ? null : $this->clock->now()->addDays($command->ttlDays),
+            requestsPerMinute: $command->requestsPerMinute,
         );
 
         $this->audit->record('api_key.created', $command->actorId, $command->tenantId, [

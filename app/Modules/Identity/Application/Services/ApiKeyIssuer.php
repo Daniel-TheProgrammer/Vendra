@@ -35,6 +35,7 @@ final class ApiKeyIssuer
         ?string $createdBy,
         ?CarbonImmutable $expiresAt,
         ?string $rotatedFromId = null,
+        ?int $requestsPerMinute = null,
     ): IssuedApiKey {
         for ($attempt = 1; $attempt <= 3; $attempt++) {
             $prefix = self::PREFIX.Str::lower(Str::random(8));
@@ -50,6 +51,7 @@ final class ApiKeyIssuer
                     'created_by' => $createdBy,
                     'rotated_from_id' => $rotatedFromId,
                     'expires_at' => $expiresAt,
+                    'requests_per_minute' => $requestsPerMinute,
                 ]);
 
                 return new IssuedApiKey($key, $plainText);

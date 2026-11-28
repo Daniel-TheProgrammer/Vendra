@@ -6,6 +6,7 @@ namespace Tests\Support;
 
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Redis;
 use Throwable;
 
 /**
@@ -51,8 +52,9 @@ trait RacesWorkers
      */
     protected function race(int $workers, callable $work): array
     {
-        // Children must not share the parent's socket to the database.
+        // Children must not share the parent's sockets to the database or Redis.
         DB::disconnect();
+        Redis::purge();
         $start = $this->raceDir.'/start';
         $pids = [];
 
@@ -105,6 +107,7 @@ trait RacesWorkers
     {
         try {
             DB::purge();
+            Redis::purge();
 
             while (! is_file($start)) {
                 usleep(1_000);
