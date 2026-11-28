@@ -18,6 +18,7 @@ use App\Modules\Catalog\Http\Resources\ProductResource;
 use App\Modules\Catalog\Infrastructure\Models\Product;
 use App\Shared\Infrastructure\Http\Resources\SparseFieldset;
 use App\Shared\Infrastructure\Http\Rfc3339;
+use App\Shared\Infrastructure\Http\SortParameter;
 use App\Shared\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -51,6 +52,7 @@ final class ProductController
             withVariants: $fields->includes('variants'),
             perPage: $request->integer('per_page', 25),
             cursor: isset($filters['cursor']) ? $request->string('cursor')->value() : null,
+            sort: SortParameter::fromRequest($request, ListProducts::SORTABLE),
         );
 
         return ProductResource::collection($page->through(static fn (Product $product): ProductResource => new ProductResource($product, $fields)))

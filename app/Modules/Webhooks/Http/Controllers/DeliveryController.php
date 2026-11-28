@@ -13,6 +13,7 @@ use App\Modules\Webhooks\Http\Resources\DeliveryResource;
 use App\Modules\Webhooks\Http\Resources\EventResource;
 use App\Modules\Webhooks\Infrastructure\Jobs\DeliverWebhook;
 use App\Modules\Webhooks\Infrastructure\Models\WebhookDelivery;
+use App\Shared\Infrastructure\Http\SortParameter;
 use App\Shared\Infrastructure\Outbox\OutboxMessage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -39,6 +40,7 @@ final class DeliveryController
             eventType: isset($filters['event_type']) ? $request->string('event_type')->value() : null,
             perPage: $request->integer('per_page', 25),
             cursor: isset($filters['cursor']) ? $request->string('cursor')->value() : null,
+            sort: SortParameter::fromRequest($request, ListDeliveries::SORTABLE),
         );
 
         return DeliveryResource::collection($page->through(static fn (WebhookDelivery $d): DeliveryResource => new DeliveryResource($d)))->response($request);
@@ -84,6 +86,7 @@ final class DeliveryController
             type: isset($filters['type']) ? $request->string('type')->value() : null,
             perPage: $request->integer('per_page', 25),
             cursor: isset($filters['cursor']) ? $request->string('cursor')->value() : null,
+            sort: SortParameter::fromRequest($request, ListEvents::SORTABLE),
         );
 
         return EventResource::collection($page->through(static fn (OutboxMessage $m): EventResource => new EventResource($m)))->response($request);

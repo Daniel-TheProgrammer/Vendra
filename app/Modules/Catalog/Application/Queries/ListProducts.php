@@ -7,6 +7,8 @@ namespace App\Modules\Catalog\Application\Queries;
 use App\Modules\Catalog\Domain\ProductStatus;
 use App\Modules\Catalog\Domain\Sku;
 use App\Modules\Catalog\Infrastructure\Models\Product;
+use App\Shared\Application\Query\CursorPage;
+use App\Shared\Application\Query\Sort;
 use DateTimeInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\CursorPaginator;
@@ -26,6 +28,8 @@ final readonly class ListProducts
 {
     public const MAX_PER_PAGE = 100;
 
+    public const SORTABLE = ['created_at', 'updated_at', 'name'];
+
     /**
      * @return CursorPaginator<int, Product>
      */
@@ -37,21 +41,27 @@ final readonly class ListProducts
         bool $withVariants = true,
         int $perPage = 25,
         ?string $cursor = null,
+        ?Sort $sort = null,
     ): CursorPaginator {
-        return Product::query()
+        $query = Product::query()
             ->when($withVariants, static fn (Builder $query) => $query->with('variants.prices', 'variants.inventory'))
             ->when($status, static fn (Builder $query, ProductStatus $status) => $query->where('status', $status->value))
             ->when($search, static fn (Builder $query, string $search) => $query->where('name', 'ilike', '%'.self::escapeLike($search).'%'))
             ->when($sku, static fn (Builder $query, string $sku) => $query->whereHas('variants', static fn (Builder $variants) => $variants->where('sku', Sku::normalise($sku))))
             // An explicit timestamptz literal: the query grammar's default date
             // format would drop both the offset and the microseconds.
-            ->when($updatedSince, static fn (Builder $query, DateTimeInterface $since) => $query->where('updated_at', '>=', $since->format('Y-m-d H:i:s.uP')))
-            ->orderByDesc('id')
-            ->cursorPaginate(min(max($perPage, 1), self::MAX_PER_PAGE), ['*'], 'cursor', $cursor);
+            ->when($updatedSince, static fn (Builder $query, DateTimeInterface $since) => $query->where('updated_at', '>=', $since->format('Y-m-d H:i:s.uP')));
+
+        return CursorPage::of(($sort ?? $this->defaultSort())->applyTo($query), $perPage, self::MAX_PER_PAGE, $cursor);
     }
 
     private static function escapeLike(string $value): string
     {
         return addcslashes($value, '\\%_');
+    }
+
+    private function defaultSort(): Sort
+    {
+        return Sort::parse('-created_at', self::SORTABLE);
     }
 }
