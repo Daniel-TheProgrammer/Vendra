@@ -30,6 +30,17 @@ Schedule::command('payments:reconcile')
     ->withoutOverlapping()
     ->onOneServer();
 
+// After ledger:reconcile: the read models are rebuilt from a checked ledger.
+Schedule::command('reports:rebuild')
+    ->dailyAt('02:40')
+    ->withoutOverlapping()
+    ->onOneServer();
+
+Schedule::command('reports:prune-exports')
+    ->dailyAt('03:50')
+    ->withoutOverlapping()
+    ->onOneServer();
+
 Schedule::command('outbox:prune')
     ->dailyAt('03:30')
     ->withoutOverlapping()
