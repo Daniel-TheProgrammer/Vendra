@@ -58,6 +58,30 @@ services:
     ports:
       - "${FORWARD_MAILPIT_PORT:-8025}:8025"
 
+  # S3-compatible storage for report exports (docs/reporting.md). Servers
+  # use S3 itself; the app only ever sees the AWS_* variables.
+  # MinIO (release 2025-04-22) as packaged by Bitnami: MinIO no longer
+  # publishes community images, and this one also creates the bucket
+  # (private) on start.
+  minio:
+    image: bitnamilegacy/minio:2025.4.22
+    environment:
+      MINIO_ROOT_USER: ${AWS_ACCESS_KEY_ID:-vendra}
+      MINIO_ROOT_PASSWORD: ${AWS_SECRET_ACCESS_KEY:-vendra-local-secret}
+      MINIO_DEFAULT_BUCKETS: ${AWS_BUCKET:-vendra-exports}
+      MINIO_CONSOLE_PORT_NUMBER: "9001"
+    volumes:
+      - minio-data:/bitnami/minio/data
+    ports:
+      - "${FORWARD_MINIO_PORT:-9000}:9000"
+      - "${FORWARD_MINIO_CONSOLE_PORT:-9001}:9001"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live > /dev/null || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
   # Forwards Stripe test-mode webhooks to the local API (docs/payments.md).
   # Opt-in: docker compose --profile stripe up -d stripe-cli
   stripe-cli:
@@ -76,3 +100,6 @@ services:
     depends_on:
       - nginx
     restart: unless-stopped
+
+volumes:
+  minio-data:

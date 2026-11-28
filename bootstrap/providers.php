@@ -7,6 +7,7 @@ use App\Modules\Identity\IdentityServiceProvider;
 use App\Modules\Ledger\LedgerServiceProvider;
 use App\Modules\Orders\OrdersServiceProvider;
 use App\Modules\Payments\PaymentsServiceProvider;
+use App\Modules\Reporting\ReportingServiceProvider;
 use App\Modules\Search\SearchServiceProvider;
 use App\Modules\Tenancy\TenancyServiceProvider;
 use App\Modules\Webhooks\WebhooksServiceProvider;
@@ -26,4 +27,5 @@ return [
     PaymentsServiceProvider::class,
     WebhooksServiceProvider::class,
     SearchServiceProvider::class,
+    ReportingServiceProvider::class,
 ];
