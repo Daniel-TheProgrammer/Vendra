@@ -115,6 +115,7 @@ final readonly class ProblemRenderer
             405 => 'method-not-allowed',
             406 => 'not-acceptable',
             409 => 'conflict',
+            410 => 'gone',
             413 => 'content-too-large',
             415 => 'unsupported-media-type',
             429 => 'rate-limited',

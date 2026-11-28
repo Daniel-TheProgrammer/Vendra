@@ -15,6 +15,7 @@ use App\Modules\Ledger\Infrastructure\Models\JournalLineRecord;
 use App\Shared\Domain\Money\Money;
 use App\Shared\Infrastructure\Http\Rfc3339;
 use App\Shared\Infrastructure\Http\SortParameter;
+use App\Shared\Infrastructure\Http\Versioning\VersionedRoute;
 use App\Shared\Tenancy\TenantContext;
 use DateTimeInterface;
 use Illuminate\Http\JsonResponse;
@@ -60,7 +61,7 @@ final class JournalEntryController
         return (new JournalEntryResource($entry))
             ->toResponse($request)
             ->setStatusCode(201)
-            ->header('Location', route('api.v1.ledger.entries.show', ['entry' => $entry->id]));
+            ->header('Location', VersionedRoute::url('ledger.entries.show', ['entry' => $entry->id]));
     }
 
     public function reverse(Request $request, string $entry, ReverseJournalEntry $reverse): JsonResponse
@@ -73,7 +74,7 @@ final class JournalEntryController
         return (new JournalEntryResource($reversal))
             ->toResponse($request)
             ->setStatusCode(201)
-            ->header('Location', route('api.v1.ledger.entries.show', ['entry' => $reversal->id]));
+            ->header('Location', VersionedRoute::url('ledger.entries.show', ['entry' => $reversal->id]));
     }
 
     /**

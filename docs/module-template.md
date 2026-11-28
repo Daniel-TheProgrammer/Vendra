@@ -24,7 +24,8 @@ app/Modules/<Name>/
 │   ├── Models/                  Eloquent models: BelongsToTenant, UUID v7, immutable dates
 │   └── Jobs/                    queue entry points; the work itself lives in Application
 ├── Http/                        internal
-│   ├── routes.php               mounted under /api/v1, named api.v1.*
+│   ├── routes.php               mounted under every version (/api/v1, /api/v2), named api.<v>.*
+│   ├── routes.v2.php            optional: only what v2 changes (ADR 0013)
 │   ├── Controllers/             thin: validate, call one action or query, return a resource
 │   ├── Requests/                FormRequests that also map input to commands
 │   ├── Resources/               extend Shared ApiResource ("data" envelope)

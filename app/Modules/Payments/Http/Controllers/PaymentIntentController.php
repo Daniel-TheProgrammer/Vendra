@@ -10,6 +10,7 @@ use App\Modules\Payments\Application\Queries\FindPaymentIntent;
 use App\Modules\Payments\Http\Resources\PaymentIntentResource;
 use App\Modules\Payments\Infrastructure\Models\PaymentIntent;
 use App\Shared\Infrastructure\Http\IfMatch;
+use App\Shared\Infrastructure\Http\Versioning\VersionedRoute;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -24,7 +25,7 @@ final class PaymentIntentController
         $started = $create($order, is_string($actor) ? $actor : null);
 
         return $this->respond($request, $started->intent, 201, $started->clientSecret)
-            ->header('Location', route('api.v1.payment-intents.show', ['paymentIntent' => $started->intent->id]));
+            ->header('Location', VersionedRoute::url('payment-intents.show', ['paymentIntent' => $started->intent->id]));
     }
 
     public function show(Request $request, string $paymentIntent, FindPaymentIntent $find): JsonResponse

@@ -8,6 +8,7 @@ use App\Modules\Catalog\Application\Import\InvalidProductCsv;
 use App\Modules\Catalog\Application\Import\StartProductImport;
 use App\Modules\Catalog\Application\Queries\FindProductImport;
 use App\Modules\Catalog\Http\Resources\ProductImportResource;
+use App\Shared\Infrastructure\Http\Versioning\VersionedRoute;
 use App\Shared\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -40,7 +41,7 @@ final class ProductImportController
         return (new ProductImportResource($import))
             ->toResponse($request)
             ->setStatusCode(202)
-            ->header('Location', route('api.v1.imports.show', ['import' => $import->id]));
+            ->header('Location', VersionedRoute::url('imports.show', ['import' => $import->id]));
     }
 
     public function show(Request $request, string $import, FindProductImport $find): JsonResponse

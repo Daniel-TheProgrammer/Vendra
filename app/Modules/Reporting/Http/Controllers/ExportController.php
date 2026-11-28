@@ -15,6 +15,7 @@ use App\Modules\Reporting\Infrastructure\Jobs\BuildReportExport;
 use App\Modules\Reporting\Infrastructure\Models\ReportExport;
 use App\Shared\Application\Clock\Clock;
 use App\Shared\Domain\Money\Currency;
+use App\Shared\Infrastructure\Http\Versioning\VersionedRoute;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -49,7 +50,7 @@ final class ExportController
         BuildReportExport::dispatch($export->tenant_id, $export->id)->afterCommit();
 
         return (new JsonResponse(['data' => $this->present($export, $files, $clock, $config)], 202))
-            ->header('Location', route('api.v1.reports.exports.show', ['export' => $export->id]));
+            ->header('Location', VersionedRoute::url('reports.exports.show', ['export' => $export->id]));
     }
 
     /**
