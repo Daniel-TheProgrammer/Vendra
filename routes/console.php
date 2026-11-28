@@ -46,6 +46,12 @@ Schedule::command('webhooks:prune')
     ->withoutOverlapping()
     ->onOneServer();
 
+// Safety net for search documents whose sync failed for good (ADR 0011).
+Schedule::command('search:rebuild')
+    ->dailyAt('04:00')
+    ->withoutOverlapping()
+    ->onOneServer();
+
 Schedule::command('api-keys:notify-expiring')
     ->dailyAt('08:00')
     ->withoutOverlapping()

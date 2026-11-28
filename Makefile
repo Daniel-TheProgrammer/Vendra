@@ -21,6 +21,7 @@ setup: ## First-time setup: env file, build, dependencies, key, migrations, git 
 	$(APP) composer install --no-interaction
 	$(ARTISAN) key:generate --no-interaction
 	$(ARTISAN) migrate --no-interaction
+	$(ARTISAN) search:configure --no-interaction
 	$(MAKE) hooks
 
 up: ## Start the stack in the background
@@ -44,8 +45,9 @@ logs: ## Tail logs of every service
 ps: ## Show container status
 	$(COMPOSE) ps
 
-migrate: ## Run pending migrations
+migrate: ## Run pending migrations and apply search index settings
 	$(ARTISAN) migrate --no-interaction
+	$(ARTISAN) search:configure --no-interaction
 
 fresh: ## Drop everything, migrate and seed
 	$(ARTISAN) migrate:fresh --seed --no-interaction

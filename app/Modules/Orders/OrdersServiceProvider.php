@@ -7,6 +7,7 @@ namespace App\Modules\Orders;
 use App\Modules\Orders\Domain\Events\OrderCancelled;
 use App\Modules\Orders\Domain\Events\OrderFulfilled;
 use App\Modules\Orders\Domain\Events\OrderPaid;
+use App\Modules\Orders\Domain\Events\OrderPaymentRequested;
 use App\Modules\Orders\Domain\Events\OrderPlaced;
 use App\Modules\Orders\Domain\Events\OrderRefunded;
 use App\Modules\Orders\Domain\Pricing\FlatRateTax;
@@ -24,7 +25,7 @@ final class OrdersServiceProvider extends ModuleServiceProvider
 
     protected function moduleEvents(): array
     {
-        return [OrderPlaced::class, OrderPaid::class, OrderFulfilled::class, OrderCancelled::class, OrderRefunded::class];
+        return [OrderPlaced::class, OrderPaymentRequested::class, OrderPaid::class, OrderFulfilled::class, OrderCancelled::class, OrderRefunded::class];
     }
 
     public function register(): void

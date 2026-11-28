@@ -23,7 +23,7 @@ stateDiagram-v2
 | Status | Stock | Shipping address | Reached by | Event |
 |---|---|---|---|---|
 | `pending` | reserved | editable | `POST /orders` | `orders.order_placed` |
-| `awaiting_payment` | reserved | editable | `RequestPayment` (Payments, Phase 6) | — |
+| `awaiting_payment` | reserved | editable | `RequestPayment` (Payments, Phase 6) | `orders.payment_requested` |
 | `paid` | reserved | editable | `RecordPayment` (Payments, Phase 6) | `orders.order_paid` |
 | `fulfilled` | shipped (left on-hand) | locked | `POST /orders/{id}/fulfil` | `orders.order_fulfilled` |
 | `cancelled` | released | locked | `POST /orders/{id}/cancel` | `orders.order_cancelled` |
