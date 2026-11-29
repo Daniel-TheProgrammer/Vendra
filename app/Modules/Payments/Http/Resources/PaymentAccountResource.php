@@ -10,6 +10,8 @@ use Illuminate\Http\Request;
 
 /**
  * The account id is shown masked: enough to recognise it, not to copy it.
+ *
+ * @mixin PaymentAccount
  */
 final class PaymentAccountResource extends ApiResource
 {

@@ -13,6 +13,8 @@ use Illuminate\Http\Request;
 /**
  * Amounts come as a decimal string for display and integer minor units for
  * arithmetic, like catalog prices.
+ *
+ * @mixin Order
  */
 final class OrderResource extends ApiResource
 {

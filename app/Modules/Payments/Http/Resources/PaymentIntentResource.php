@@ -8,6 +8,9 @@ use App\Modules\Payments\Infrastructure\Models\PaymentIntent;
 use App\Shared\Infrastructure\Http\Resources\ApiResource;
 use Illuminate\Http\Request;
 
+/**
+ * @mixin PaymentIntent
+ */
 final class PaymentIntentResource extends ApiResource
 {
     public function __construct(

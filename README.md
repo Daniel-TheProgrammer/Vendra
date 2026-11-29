@@ -19,7 +19,9 @@ Eloquent scope, PostgreSQL row-level security and composite foreign keys. Money
 is integer minor units plus a currency, never a float. Every mutating endpoint
 is idempotent and every domain event goes through a transactional outbox.
 
-Decisions are recorded in [`docs/adr`](docs/adr). Behaviour clients and
+Decisions are recorded in [`docs/adr`](docs/adr). Every endpoint is described
+in the generated [OpenAPI document](docs/openapi.yaml), served with a rendered
+reference at `/docs`. Behaviour clients and
 operators rely on is described in [`docs`](docs): [API conventions](docs/api-conventions.md),
 [permissions](docs/permissions.md),
 [rate limits](docs/rate-limits.md), [orders](docs/orders-state-machine.md),

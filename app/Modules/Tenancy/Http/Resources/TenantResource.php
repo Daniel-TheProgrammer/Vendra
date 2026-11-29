@@ -8,6 +8,9 @@ use App\Modules\Tenancy\Infrastructure\Models\Tenant;
 use App\Shared\Infrastructure\Http\Resources\ApiResource;
 use Illuminate\Http\Request;
 
+/**
+ * @mixin Tenant
+ */
 final class TenantResource extends ApiResource
 {
     public function __construct(Tenant $tenant)

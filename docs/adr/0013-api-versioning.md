@@ -59,6 +59,9 @@ v1 is fully supported.
 - A module's code is shared between versions, so a version-specific change
   has its own controller or resource (`Http/Controllers/V2`,
   `Http/Resources/V2`); Application and Domain code is never versioned.
+  Such a class carries the version in its name too (`TenantV2Resource`):
+  OpenAPI schemas are named after the class, and two `TenantResource`
+  classes would describe both versions with one schema.
 - Webhook payloads and e-mailed links do not follow the version of the
   request that caused them. A payload's shape follows the same additive
   rule; a breaking change to it is a new event type, delivered alongside the

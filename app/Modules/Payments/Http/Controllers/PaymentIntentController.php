@@ -6,11 +6,20 @@ namespace App\Modules\Payments\Http\Controllers;
 
 use App\Modules\Payments\Application\Actions\CapturePaymentIntent;
 use App\Modules\Payments\Application\Actions\CreatePaymentIntent;
+use App\Modules\Payments\Application\Gateway\GatewayRejected;
 use App\Modules\Payments\Application\Queries\FindPaymentIntent;
+use App\Modules\Payments\Domain\IllegalPaymentTransition;
+use App\Modules\Payments\Domain\OrderNotPayable;
+use App\Modules\Payments\Domain\PaymentAccountMissing;
+use App\Modules\Payments\Domain\PaymentDeclined;
+use App\Modules\Payments\Domain\PaymentGatewayUnavailable;
+use App\Modules\Payments\Domain\PaymentIntentOpen;
 use App\Modules\Payments\Http\Resources\PaymentIntentResource;
 use App\Modules\Payments\Infrastructure\Models\PaymentIntent;
+use App\Shared\Domain\Exception\VersionMismatch;
 use App\Shared\Infrastructure\Http\IfMatch;
 use App\Shared\Infrastructure\Http\Versioning\VersionedRoute;
+use App\Shared\Infrastructure\OpenApi\ProblemResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -19,6 +28,11 @@ final class PaymentIntentController
     /**
      * POST /orders/{order}/payment-intents
      */
+    #[ProblemResponse(OrderNotPayable::class)]
+    #[ProblemResponse(PaymentIntentOpen::class)]
+    #[ProblemResponse(PaymentAccountMissing::class)]
+    #[ProblemResponse(GatewayRejected::class)]
+    #[ProblemResponse(PaymentGatewayUnavailable::class)]
     public function store(Request $request, string $order, CreatePaymentIntent $create): JsonResponse
     {
         $actor = $request->user()?->getAuthIdentifier();
@@ -33,6 +47,11 @@ final class PaymentIntentController
         return $this->respond($request, $find($paymentIntent));
     }
 
+    #[ProblemResponse(IllegalPaymentTransition::class)]
+    #[ProblemResponse(PaymentDeclined::class)]
+    #[ProblemResponse(GatewayRejected::class)]
+    #[ProblemResponse(PaymentGatewayUnavailable::class)]
+    #[ProblemResponse(VersionMismatch::class)]
     public function capture(Request $request, string $paymentIntent, CapturePaymentIntent $capture): JsonResponse
     {
         return $this->respond($request, $capture($paymentIntent, IfMatch::expectedVersion($request)));

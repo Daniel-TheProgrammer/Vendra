@@ -15,6 +15,8 @@ use Illuminate\Http\Request;
  * Prices are given both as a decimal string for display and as an integer
  * number of minor units for arithmetic; clients should never parse the former
  * into a float.
+ *
+ * @mixin ProductVariant
  */
 final class VariantResource extends ApiResource
 {

@@ -14,7 +14,7 @@ final class CreateTokenRequest extends FormRequest
      */
     public function rules(): array
     {
-        $max = $this->container->make(TokenIssuer::class)->maxTtlDays();
+        $max = app(TokenIssuer::class)->maxTtlDays();
 
         return [
             'name' => ['required', 'string', 'max:120'],

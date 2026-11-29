@@ -65,8 +65,16 @@ final readonly class SparseFieldset
     }
 
     /**
-     * @param  array<string, mixed>  $attributes
-     * @return array<string, mixed>
+     * The OpenAPI generator reads @return and so documents the full shape
+     * (with ?fields= a response carries a subset of it); static analysis
+     * reads @phpstan-return.
+     *
+     * @template TAttributes of array<string, mixed>
+     *
+     * @param  TAttributes  $attributes
+     * @return TAttributes
+     *
+     * @phpstan-return array<string, mixed>
      */
     public function apply(array $attributes): array
     {

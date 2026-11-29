@@ -13,6 +13,8 @@ use Illuminate\Http\Request;
  * Progress of an import. Poll until status is "completed" or "failed".
  * errors lists the first problems in file order (each with its row number);
  * failed_rows counts all of them.
+ *
+ * @mixin ProductImport
  */
 final class ProductImportResource extends ApiResource
 {

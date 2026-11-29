@@ -5,15 +5,19 @@ declare(strict_types=1);
 namespace App\Modules\Payments\Http\Controllers;
 
 use App\Modules\Payments\Application\Actions\RefundPayment;
+use App\Modules\Payments\Application\Gateway\GatewayRejected;
 use App\Modules\Payments\Application\Queries\FindPaymentIntent;
 use App\Modules\Payments\Application\Queries\FindRefund;
 use App\Modules\Payments\Application\Queries\ListRefunds;
+use App\Modules\Payments\Domain\PaymentGatewayUnavailable;
+use App\Modules\Payments\Domain\RefundNotAllowed;
 use App\Modules\Payments\Domain\RefundStatus;
 use App\Modules\Payments\Http\Resources\RefundResource;
 use App\Modules\Payments\Infrastructure\Models\Refund;
 use App\Shared\Domain\Money\Money;
 use App\Shared\Infrastructure\Http\SortParameter;
 use App\Shared\Infrastructure\Http\Versioning\VersionedRoute;
+use App\Shared\Infrastructure\OpenApi\ProblemResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -55,6 +59,9 @@ final class RefundController
      *
      * Without an amount, everything not yet refunded is refunded.
      */
+    #[ProblemResponse(RefundNotAllowed::class)]
+    #[ProblemResponse(GatewayRejected::class)]
+    #[ProblemResponse(PaymentGatewayUnavailable::class)]
     public function store(Request $request, string $paymentIntent, FindPaymentIntent $find, RefundPayment $refund): JsonResponse
     {
         $request->validate([

@@ -7,10 +7,12 @@ namespace App\Modules\Catalog\Http\Controllers;
 use App\Modules\Catalog\Application\Actions\AdjustStock;
 use App\Modules\Catalog\Application\Queries\FindStock;
 use App\Modules\Catalog\Application\Queries\ListStockMovements;
+use App\Modules\Catalog\Domain\InsufficientStock;
 use App\Modules\Catalog\Http\Requests\AdjustStockRequest;
 use App\Modules\Catalog\Http\Resources\StockLevelResource;
 use App\Modules\Catalog\Http\Resources\StockMovementResource;
 use App\Shared\Infrastructure\Http\SortParameter;
+use App\Shared\Infrastructure\OpenApi\ProblemResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -46,6 +48,7 @@ final class StockController
      * The principal may be a person or an API key; either way its id is
      * recorded on the movement.
      */
+    #[ProblemResponse(InsufficientStock::class)]
     public function adjust(AdjustStockRequest $request, string $variant, AdjustStock $adjust): JsonResponse
     {
         $actor = $request->user()?->getAuthIdentifier();

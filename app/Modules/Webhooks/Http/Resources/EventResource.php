@@ -12,6 +12,8 @@ use stdClass;
 /**
  * An event as webhook subscribers receive it, plus where it is in the
  * outbox.
+ *
+ * @mixin OutboxMessage
  */
 final class EventResource extends ApiResource
 {

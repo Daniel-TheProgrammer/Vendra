@@ -109,3 +109,51 @@ and `request_id`; validation errors add `errors` keyed by field. Quote the
   webhook deliveries 5 s, Meilisearch 5 s, the password breach check 5 s,
   SMTP 10 s, S3 120 s (5 s to connect), and 30 s for any other HTTP client
   call.
+
+## The OpenAPI document
+
+[`docs/openapi.yaml`](openapi.yaml) describes every endpoint of every
+version (OpenAPI 3.1). It is generated from the code, never edited by hand:
+
+```sh
+php artisan openapi:generate          # rewrite docs/openapi.yaml
+php artisan openapi:generate --check  # fail if it no longer matches the code
+```
+
+Scramble infers routes, parameters, request bodies and resources; the
+generator (`App\Http\OpenApi`) adds what the code implies around them:
+
+- **Errors.** Every 4xx and 5xx is a Problem Details response with one
+  example per problem type. The common ones follow from the route:
+  authentication, permissions, a suspended tenant, 404 for path parameters,
+  406, 413 on bodies, the idempotency failures, invalid cursors, validation,
+  rate limits, and 410 for a deprecated endpoint. Business-rule failures are
+  declared on the controller method: `#[ProblemResponse(InsufficientStock::class)]`.
+- **Headers.** RateLimit-* on tenant routes, ETag and 304 on JSON reads,
+  Deprecation/Sunset/Link on deprecated ones, Retry-After on 409 and 429.
+- **Security, summaries and grouping.** Bearer authentication where the
+  route authenticates; a summary per operation (`OperationSummary`); tags
+  by version and module ("v1 · Catalog").
+- **Shared query parameters.** `sort` and `fields`, read by the
+  `SortParameter` and `SparseFieldset` helpers, with their allowed values.
+- **A PUT that creates** its resource on the first call is marked
+  `#[CreatesOnFirstWrite]` and documents both 201 and 200.
+
+What the generator cannot infer is documented as a schema without
+constraints, never guessed. Keep it rare: validate in the action itself
+(`$request->validate([...])`), give a resource its model (`@mixin`), and give
+a helper that builds a response array typed parameters.
+
+CI keeps the document honest (job "OpenAPI document", a required status
+check): the committed file must match the code, it must pass
+[Spectral](../.spectral.yaml) (operation ids, a documented 4xx on every
+operation, every error as Problem Details with examples), and a Postman
+collection built from it is attached to the run. `ApiContractTest` calls
+every documented operation in every version and validates the request and
+the response against the document; it fails when an operation has no
+scenario.
+
+The document and a rendered reference are served at `/docs/openapi.yaml`
+and `/docs`: open locally, behind HTTP Basic credentials
+(`API_DOCS_USERNAME`, `API_DOCS_PASSWORD`) elsewhere, and absent when those
+are not set.

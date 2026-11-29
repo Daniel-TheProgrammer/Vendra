@@ -32,8 +32,14 @@ trait ValidatesVariants
         return [
             $prefix.'sku' => ['required', 'string', 'regex:'.Sku::PATTERN],
             $prefix.'name' => ['nullable', 'string', 'max:200'],
+            /**
+             * Name/value pairs, e.g. {"colour": "red", "size": "M"}.
+             *
+             * @var array<string, string>
+             */
+            // Values are checked in validateVariantPayload: an "options.*"
+            // rule would describe a list in the OpenAPI document.
             $prefix.'options' => ['sometimes', 'array', 'max:10'],
-            $prefix.'options.*' => ['required', 'string', 'max:100'],
             $prefix.'prices' => ['sometimes', 'array', 'max:20'],
             $prefix.'prices.*.currency' => ['required', 'string', Rule::enum(Currency::class)],
             $prefix.'prices.*.amount' => self::amountRules(),
@@ -63,6 +69,12 @@ trait ValidatesVariants
 
         if (is_array($options) && $options !== [] && array_is_list($options)) {
             $validator->errors()->add($prefix.'options', 'The options must be an object of name/value pairs.');
+        } elseif (is_array($options)) {
+            foreach ($options as $name => $value) {
+                if (! is_string($value) || $value === '' || mb_strlen($value) > 100) {
+                    $validator->errors()->add($prefix.'options.'.$name, 'Each option value must be a string of 1 to 100 characters.');
+                }
+            }
         }
 
         $prices = $variant['prices'] ?? [];

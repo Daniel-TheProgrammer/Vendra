@@ -8,6 +8,9 @@ use App\Modules\Catalog\Domain\StockLevel;
 use App\Shared\Infrastructure\Http\Resources\ApiResource;
 use Illuminate\Http\Request;
 
+/**
+ * @mixin StockLevel
+ */
 final class StockLevelResource extends ApiResource
 {
     public function __construct(StockLevel $level)

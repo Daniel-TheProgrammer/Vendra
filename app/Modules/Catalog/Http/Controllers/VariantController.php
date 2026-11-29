@@ -10,12 +10,17 @@ use App\Modules\Catalog\Application\Actions\RemoveVariantPrice;
 use App\Modules\Catalog\Application\Actions\SchedulePrice;
 use App\Modules\Catalog\Application\Actions\SetVariantPrice;
 use App\Modules\Catalog\Application\Queries\FindProduct;
+use App\Modules\Catalog\Domain\PriceWindowOverlaps;
+use App\Modules\Catalog\Domain\ProductIsArchived;
+use App\Modules\Catalog\Domain\ProductVersionMismatch;
+use App\Modules\Catalog\Domain\SkuAlreadyExists;
 use App\Modules\Catalog\Http\Concerns\HandlesProductVersions;
 use App\Modules\Catalog\Http\Requests\SchedulePriceRequest;
 use App\Modules\Catalog\Http\Requests\SetPriceRequest;
 use App\Modules\Catalog\Http\Requests\StoreVariantRequest;
 use App\Shared\Domain\Money\Currency;
 use App\Shared\Infrastructure\Http\Versioning\VersionedRoute;
+use App\Shared\Infrastructure\OpenApi\ProblemResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -27,6 +32,9 @@ final class VariantController
 {
     use HandlesProductVersions;
 
+    #[ProblemResponse(ProductVersionMismatch::class)]
+    #[ProblemResponse(ProductIsArchived::class)]
+    #[ProblemResponse(SkuAlreadyExists::class)]
     public function store(StoreVariantRequest $request, string $product, AddVariant $add, FindProduct $find): JsonResponse
     {
         $add($product, $request->variant(), $this->expectedVersion($request));
@@ -34,16 +42,23 @@ final class VariantController
         return $this->productResponse($request, $find($product), 201);
     }
 
+    #[ProblemResponse(ProductVersionMismatch::class)]
+    #[ProblemResponse(ProductIsArchived::class)]
     public function setPrice(SetPriceRequest $request, string $variant, SetVariantPrice $set): JsonResponse
     {
         return $this->productResponse($request, $set($variant, $request->price(), $this->expectedVersion($request)));
     }
 
+    #[ProblemResponse(ProductVersionMismatch::class)]
+    #[ProblemResponse(ProductIsArchived::class)]
     public function removePrice(Request $request, string $variant, string $currency, RemoveVariantPrice $remove): JsonResponse
     {
         return $this->productResponse($request, $remove($variant, Currency::from($currency), $this->expectedVersion($request)));
     }
 
+    #[ProblemResponse(ProductVersionMismatch::class)]
+    #[ProblemResponse(ProductIsArchived::class)]
+    #[ProblemResponse(PriceWindowOverlaps::class)]
     public function schedulePrice(SchedulePriceRequest $request, string $variant, SchedulePrice $schedule): JsonResponse
     {
         [$product, $priceId] = $schedule($variant, $request->price(), $request->window(), $this->expectedVersion($request));
@@ -52,6 +67,8 @@ final class VariantController
             ->header('Location', VersionedRoute::url('variants.scheduled-prices.destroy', ['variant' => $variant, 'price' => $priceId]));
     }
 
+    #[ProblemResponse(ProductVersionMismatch::class)]
+    #[ProblemResponse(ProductIsArchived::class)]
     public function cancelScheduledPrice(Request $request, string $variant, string $price, CancelScheduledPrice $cancel): JsonResponse
     {
         return $this->productResponse($request, $cancel($variant, $price, $this->expectedVersion($request)));

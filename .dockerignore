@@ -27,6 +27,8 @@ compose*.yaml
 Makefile
 README.md
 docs
+# Served at /docs/openapi.yaml.
+!docs/openapi.yaml
 tests
 app/Modules/*/Tests
 phpunit.xml

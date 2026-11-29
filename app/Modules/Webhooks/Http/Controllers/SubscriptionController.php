@@ -16,9 +16,11 @@ use App\Modules\Webhooks\Http\Requests\SubscriptionRequest;
 use App\Modules\Webhooks\Http\Resources\SubscriptionResource;
 use App\Modules\Webhooks\Infrastructure\Models\WebhookSubscription;
 use App\Shared\Application\Clock\Clock;
+use App\Shared\Domain\Exception\VersionMismatch;
 use App\Shared\Infrastructure\Http\IfMatch;
 use App\Shared\Infrastructure\Http\SortParameter;
 use App\Shared\Infrastructure\Http\Versioning\VersionedRoute;
+use App\Shared\Infrastructure\OpenApi\ProblemResponse;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -67,6 +69,7 @@ final class SubscriptionController
         return $this->respond($request, $find($subscription));
     }
 
+    #[ProblemResponse(VersionMismatch::class)]
     public function update(SubscriptionRequest $request, string $subscription, UpdateSubscription $update): JsonResponse
     {
         return $this->respond($request, $update($subscription, $request->subscriptionData(), $request->status(), IfMatch::expectedVersion($request)));
