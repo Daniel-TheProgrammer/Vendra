@@ -9,8 +9,10 @@ use App\Modules\Orders\Domain\OrderStatus;
 use App\Modules\Search\Application\Engine\SearchResult;
 use App\Modules\Search\Application\Queries\SearchOrders;
 use App\Modules\Search\Application\Queries\SearchProducts;
+use App\Modules\Search\Domain\SearchUnavailable;
 use App\Shared\Domain\Money\Currency;
 use App\Shared\Infrastructure\Http\Rfc3339;
+use App\Shared\Infrastructure\OpenApi\ProblemResponse;
 use BackedEnum;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
@@ -31,9 +33,10 @@ final class SearchController
     /**
      * GET /search/products?q=mug&status=active,draft&currency=USD&sort=-updated_at&page=1&per_page=20
      */
+    #[ProblemResponse(SearchUnavailable::class)]
     public function products(Request $request, SearchProducts $search): JsonResponse
     {
-        $this->validateCommon($request, SearchProducts::SORTS);
+        $request->validate($this->commonRules(SearchProducts::SORTS));
 
         $result = $search(
             query: $request->string('q')->trim()->value(),
@@ -50,9 +53,11 @@ final class SearchController
     /**
      * GET /search/orders?q=ada@example.com&status=paid&currency=EUR&placed_from=…&placed_to=…&sort=-placed_at
      */
+    #[ProblemResponse(SearchUnavailable::class)]
     public function orders(Request $request, SearchOrders $search): JsonResponse
     {
-        $this->validateCommon($request, SearchOrders::SORTS, [
+        $request->validate([
+            ...$this->commonRules(SearchOrders::SORTS),
             'placed_from' => ['sometimes', ...Rfc3339::rules()],
             'placed_to' => ['sometimes', ...Rfc3339::rules()],
         ]);
@@ -72,20 +77,22 @@ final class SearchController
     }
 
     /**
+     * Static and validated in the action itself, so the OpenAPI generator
+     * documents these parameters.
+     *
      * @param  list<string>  $sorts
-     * @param  array<string, list<mixed>>  $extra
+     * @return array<string, list<mixed>>
      */
-    private function validateCommon(Request $request, array $sorts, array $extra = []): void
+    private function commonRules(array $sorts): array
     {
-        $request->validate([
+        return [
             'q' => ['sometimes', 'nullable', 'string', 'max:200'],
             'status' => ['sometimes', 'string', 'max:200'],
             'currency' => ['sometimes', 'string', 'max:200'],
             'sort' => ['sometimes', 'string', Rule::in([...$sorts, ...array_map(static fn (string $sort): string => '-'.$sort, $sorts)])],
             'page' => ['sometimes', 'integer', 'min:1', 'max:1000'],
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:'.self::MAX_PER_PAGE],
-            ...$extra,
-        ]);
+        ];
     }
 
     /**

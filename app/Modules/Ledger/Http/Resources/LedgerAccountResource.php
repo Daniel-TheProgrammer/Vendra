@@ -10,6 +10,9 @@ use App\Shared\Domain\Money\Money;
 use App\Shared\Infrastructure\Http\Resources\ApiResource;
 use Illuminate\Http\Request;
 
+/**
+ * @mixin LedgerAccount
+ */
 final class LedgerAccountResource extends ApiResource
 {
     public function __construct(LedgerAccount $account)

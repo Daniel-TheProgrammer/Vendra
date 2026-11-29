@@ -8,6 +8,9 @@ use App\Modules\Identity\Application\Results\AuthSession;
 use App\Shared\Infrastructure\Http\Resources\ApiResource;
 use Illuminate\Http\Request;
 
+/**
+ * @mixin AuthSession
+ */
 final class AuthSessionResource extends ApiResource
 {
     public function __construct(AuthSession $session)

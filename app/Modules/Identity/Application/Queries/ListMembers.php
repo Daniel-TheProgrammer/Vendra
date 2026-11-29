@@ -31,14 +31,22 @@ final class ListMembers
                 continue;
             }
 
-            $members[] = [
-                'id' => $membership->id,
-                'user' => ['id' => $user->id, 'name' => $user->name, 'email' => $user->email],
-                'role' => $membership->role->value,
-                'joined_at' => $membership->created_at?->toIso8601String(),
-            ];
+            $members[] = $this->present($membership, $user);
         }
 
         return $members;
+    }
+
+    /**
+     * @return array{id: string, user: array{id: string, name: string, email: string}, role: string, joined_at: string|null}
+     */
+    private function present(Membership $membership, User $user): array
+    {
+        return [
+            'id' => $membership->id,
+            'user' => ['id' => $user->id, 'name' => $user->name, 'email' => $user->email],
+            'role' => $membership->role->value,
+            'joined_at' => $membership->created_at?->toIso8601String(),
+        ];
     }
 }

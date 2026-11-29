@@ -10,12 +10,14 @@ use App\Modules\Reporting\Application\Queries\TopProducts;
 use App\Modules\Reporting\Domain\ExportableReport;
 use App\Modules\Reporting\Domain\ExportStatus;
 use App\Modules\Reporting\Domain\Granularity;
+use App\Modules\Reporting\Domain\InvalidReportPeriod;
 use App\Modules\Reporting\Domain\ReportPeriod;
 use App\Modules\Reporting\Infrastructure\Jobs\BuildReportExport;
 use App\Modules\Reporting\Infrastructure\Models\ReportExport;
 use App\Shared\Application\Clock\Clock;
 use App\Shared\Domain\Money\Currency;
 use App\Shared\Infrastructure\Http\Versioning\VersionedRoute;
+use App\Shared\Infrastructure\OpenApi\ProblemResponse;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -28,6 +30,7 @@ final class ExportController
      * 202: the file is built in the background. A person who asked is
      * e-mailed a link; anyone polls GET /reports/exports/{id}.
      */
+    #[ProblemResponse(InvalidReportPeriod::class)]
     public function store(Request $request, RequestExport $requestExport, ExportFiles $files, Clock $clock, Config $config): JsonResponse
     {
         $validated = $request->validate([
@@ -69,15 +72,7 @@ final class ExportController
      */
     private function present(ReportExport $export, ExportFiles $files, Clock $clock, Config $config): array
     {
-        $download = null;
-
-        if ($export->status === ExportStatus::Ready && $export->path !== null && $export->expires_at !== null) {
-            $until = $clock->now()->addMinutes($config->integer('reports.exports.api_link_minutes', 15))->min($export->expires_at);
-            $download = [
-                'url' => $files->temporaryUrl($export->path, $until, $export->report->value.'-'.$export->id.'.csv'),
-                'expires_at' => $until->utc()->toIso8601ZuluString(),
-            ];
-        }
+        $download = $this->download($export, $files, $clock, $config);
 
         return [
             'id' => $export->id,
@@ -91,6 +86,25 @@ final class ExportController
             'created_at' => $export->created_at->utc()->toIso8601ZuluString(),
             'completed_at' => $export->completed_at?->utc()->toIso8601ZuluString(),
             'file_expires_at' => $export->status === ExportStatus::Ready ? $export->expires_at?->utc()->toIso8601ZuluString() : null,
+        ];
+    }
+
+    /**
+     * A short-lived link to the file, only once it is ready.
+     *
+     * @return array{url: string, expires_at: string}|null
+     */
+    private function download(ReportExport $export, ExportFiles $files, Clock $clock, Config $config): ?array
+    {
+        if ($export->status !== ExportStatus::Ready || $export->path === null || $export->expires_at === null) {
+            return null;
+        }
+
+        $until = $clock->now()->addMinutes($config->integer('reports.exports.api_link_minutes', 15))->min($export->expires_at);
+
+        return [
+            'url' => $files->temporaryUrl($export->path, $until, $export->report->value.'-'.$export->id.'.csv'),
+            'expires_at' => $until->utc()->toIso8601ZuluString(),
         ];
     }
 }

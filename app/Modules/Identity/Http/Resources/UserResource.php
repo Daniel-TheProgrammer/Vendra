@@ -8,6 +8,9 @@ use App\Modules\Identity\Infrastructure\Models\User;
 use App\Shared\Infrastructure\Http\Resources\ApiResource;
 use Illuminate\Http\Request;
 
+/**
+ * @mixin User
+ */
 final class UserResource extends ApiResource
 {
     public function __construct(User $user)

@@ -8,9 +8,11 @@ use App\Modules\Reporting\Application\Queries\LedgerSummary;
 use App\Modules\Reporting\Application\Queries\SalesReport;
 use App\Modules\Reporting\Application\Queries\TopProducts;
 use App\Modules\Reporting\Domain\Granularity;
+use App\Modules\Reporting\Domain\InvalidReportPeriod;
 use App\Modules\Reporting\Domain\ReportPeriod;
 use App\Shared\Domain\Money\Currency;
 use App\Shared\Domain\Money\Money;
+use App\Shared\Infrastructure\OpenApi\ProblemResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -26,6 +28,7 @@ final class ReportController
     /**
      * GET /reports/sales?from=2026-11-01&to=2026-11-30&group_by=day|week|month&currency=EUR
      */
+    #[ProblemResponse(InvalidReportPeriod::class)]
     public function sales(Request $request, SalesReport $report): JsonResponse
     {
         $request->validate([
@@ -61,6 +64,7 @@ final class ReportController
     /**
      * GET /reports/top-products?from=…&to=…&currency=USD&by=revenue|units&limit=10
      */
+    #[ProblemResponse(InvalidReportPeriod::class)]
     public function topProducts(Request $request, TopProducts $report): JsonResponse
     {
         $request->validate([
@@ -93,6 +97,7 @@ final class ReportController
     /**
      * GET /reports/ledger-summary?from=…&to=…
      */
+    #[ProblemResponse(InvalidReportPeriod::class)]
     public function ledgerSummary(Request $request, LedgerSummary $report): JsonResponse
     {
         $request->validate(self::periodRules());

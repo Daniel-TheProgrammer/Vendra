@@ -64,6 +64,10 @@ Deptrac (`deptrac.yaml`) enforces the boundary: other modules may use
   every route, with the ability added to the role map (ADR 0005).
 - Route parameters are constrained (`whereUuid`, `whereIn`), so a malformed id
   is a 404 and never reaches a query.
+- Every route has a summary in `App\Http\OpenApi\OperationSummary`, every
+  business-rule failure it can answer with a `#[ProblemResponse]` on its
+  controller method, and a scenario in `ApiContractTest`. Regenerate
+  `docs/openapi.yaml` (`php artisan openapi:generate`) in the same commit.
 
 **Writes**
 

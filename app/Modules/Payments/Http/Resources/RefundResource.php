@@ -8,6 +8,9 @@ use App\Modules\Payments\Infrastructure\Models\Refund;
 use App\Shared\Infrastructure\Http\Resources\ApiResource;
 use Illuminate\Http\Request;
 
+/**
+ * @mixin Refund
+ */
 final class RefundResource extends ApiResource
 {
     public function __construct(Refund $refund)

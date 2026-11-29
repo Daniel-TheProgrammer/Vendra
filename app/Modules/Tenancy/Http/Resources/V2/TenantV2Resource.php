@@ -11,8 +11,10 @@ use Illuminate\Http\Request;
 /**
  * The tenant in v2: its plan is an object carrying the limits a client must
  * stay within, so it no longer has to hard-code them per plan code.
+ *
+ * @mixin Tenant
  */
-final class TenantResource extends ApiResource
+final class TenantV2Resource extends ApiResource
 {
     public function __construct(Tenant $tenant)
     {

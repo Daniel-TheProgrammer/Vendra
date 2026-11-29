@@ -8,6 +8,8 @@ use App\Modules\Ledger\Application\Actions\PostManualEntry;
 use App\Modules\Ledger\Application\Actions\ReverseJournalEntry;
 use App\Modules\Ledger\Application\Queries\FindEntry;
 use App\Modules\Ledger\Application\Queries\ListEntries;
+use App\Modules\Ledger\Domain\EntryAlreadyReversed;
+use App\Modules\Ledger\Domain\InvalidJournalEntry;
 use App\Modules\Ledger\Http\Requests\ManualEntryRequest;
 use App\Modules\Ledger\Http\Resources\JournalEntryResource;
 use App\Modules\Ledger\Infrastructure\Models\JournalEntryRecord;
@@ -16,6 +18,7 @@ use App\Shared\Domain\Money\Money;
 use App\Shared\Infrastructure\Http\Rfc3339;
 use App\Shared\Infrastructure\Http\SortParameter;
 use App\Shared\Infrastructure\Http\Versioning\VersionedRoute;
+use App\Shared\Infrastructure\OpenApi\ProblemResponse;
 use App\Shared\Tenancy\TenantContext;
 use DateTimeInterface;
 use Illuminate\Http\JsonResponse;
@@ -29,7 +32,12 @@ final class JournalEntryController
      */
     public function index(Request $request, ListEntries $list): JsonResponse
     {
-        $filters = $this->filters($request, ['per_page' => ['sometimes', 'integer', 'min:1', 'max:'.ListEntries::MAX_PER_PAGE], 'cursor' => ['sometimes', 'string', 'max:512']]);
+        $request->validate([
+            ...$this->filterRules(),
+            'per_page' => ['sometimes', 'integer', 'min:1', 'max:'.ListEntries::MAX_PER_PAGE],
+            'cursor' => ['sometimes', 'string', 'max:512'],
+        ]);
+        $filters = $this->filters($request);
 
         $page = $list(
             referenceType: $filters['reference_type'],
@@ -53,6 +61,7 @@ final class JournalEntryController
     /**
      * Owners only (ledger.post): a manual adjustment, with a reason.
      */
+    #[ProblemResponse(InvalidJournalEntry::class)]
     public function store(ManualEntryRequest $request, PostManualEntry $post): JsonResponse
     {
         $entry = $post($request->toCommand($this->actorId($request)));
@@ -64,6 +73,7 @@ final class JournalEntryController
             ->header('Location', VersionedRoute::url('ledger.entries.show', ['entry' => $entry->id]));
     }
 
+    #[ProblemResponse(EntryAlreadyReversed::class)]
     public function reverse(Request $request, string $entry, ReverseJournalEntry $reverse): JsonResponse
     {
         $request->validate(['reason' => ['required', 'string', 'max:500']]);
@@ -87,7 +97,8 @@ final class JournalEntryController
      */
     public function export(Request $request, TenantContext $tenant): StreamedResponse
     {
-        $filters = $this->filters($request, ['format' => ['sometimes', 'string', 'in:csv']]);
+        $request->validate([...$this->filterRules(), 'format' => ['sometimes', 'string', 'in:csv']]);
+        $filters = $this->filters($request);
         $tenantId = $tenant->id();
 
         return response()->streamDownload(function () use ($tenant, $tenantId, $filters): void {
@@ -139,19 +150,26 @@ final class JournalEntryController
     }
 
     /**
-     * @param  array<string, list<string>>  $extra
-     * @return array{reference_type: string|null, reference_id: string|null, posted_from: DateTimeInterface|null, posted_to: DateTimeInterface|null}
+     * Validated in the actions themselves, so the OpenAPI generator
+     * documents these parameters.
+     *
+     * @return array<string, list<mixed>>
      */
-    private function filters(Request $request, array $extra = []): array
+    private function filterRules(): array
     {
-        $request->validate([
+        return [
             'reference_type' => ['sometimes', 'string', 'max:40'],
             'reference_id' => ['sometimes', 'string', 'max:100'],
             'posted_from' => ['sometimes', ...Rfc3339::rules()],
             'posted_to' => ['sometimes', ...Rfc3339::rules()],
-            ...$extra,
-        ]);
+        ];
+    }
 
+    /**
+     * @return array{reference_type: string|null, reference_id: string|null, posted_from: DateTimeInterface|null, posted_to: DateTimeInterface|null}
+     */
+    private function filters(Request $request): array
+    {
         return [
             'reference_type' => $request->filled('reference_type') ? $request->string('reference_type')->value() : null,
             'reference_id' => $request->filled('reference_id') ? $request->string('reference_id')->value() : null,

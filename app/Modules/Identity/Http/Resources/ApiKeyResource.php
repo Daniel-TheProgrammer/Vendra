@@ -10,6 +10,8 @@ use Illuminate\Http\Request;
 
 /**
  * A key as listed back. Never contains the secret; the prefix identifies it.
+ *
+ * @mixin ApiKey
  */
 final class ApiKeyResource extends ApiResource
 {

@@ -8,6 +8,9 @@ use App\Modules\Catalog\Infrastructure\Models\StockMovement;
 use App\Shared\Infrastructure\Http\Resources\ApiResource;
 use Illuminate\Http\Request;
 
+/**
+ * @mixin StockMovement
+ */
 final class StockMovementResource extends ApiResource
 {
     public function __construct(StockMovement $movement)

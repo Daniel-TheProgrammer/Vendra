@@ -10,6 +10,8 @@ use Illuminate\Http\Request;
 
 /**
  * A token as listed back to its owner. The secret is never included.
+ *
+ * @mixin PersonalAccessToken
  */
 final class TokenResource extends ApiResource
 {

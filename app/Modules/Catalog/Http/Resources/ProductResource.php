@@ -10,6 +10,9 @@ use App\Shared\Infrastructure\Http\Resources\ApiResource;
 use App\Shared\Infrastructure\Http\Resources\SparseFieldset;
 use Illuminate\Http\Request;
 
+/**
+ * @mixin Product
+ */
 final class ProductResource extends ApiResource
 {
     /**

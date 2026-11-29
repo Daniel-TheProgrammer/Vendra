@@ -8,9 +8,12 @@ use App\Modules\Identity\Application\Actions\ChangeMemberRole;
 use App\Modules\Identity\Application\Actions\RemoveMember;
 use App\Modules\Identity\Application\Queries\ListMembers;
 use App\Modules\Identity\Application\Services\Authorizer;
+use App\Modules\Identity\Domain\ActionNotPermitted;
+use App\Modules\Identity\Domain\LastOwnerRequired;
 use App\Modules\Identity\Http\Concerns\ResolvesActorRole;
 use App\Modules\Identity\Http\Concerns\ResolvesPrincipal;
 use App\Modules\Identity\Http\Requests\ChangeMemberRoleRequest;
+use App\Shared\Infrastructure\OpenApi\ProblemResponse;
 use App\Shared\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,6 +29,8 @@ final class MemberController
         return new JsonResponse(['data' => $members($context->id())]);
     }
 
+    #[ProblemResponse(ActionNotPermitted::class)]
+    #[ProblemResponse(LastOwnerRequired::class)]
     public function updateRole(
         ChangeMemberRoleRequest $request,
         string $member,
@@ -46,6 +51,8 @@ final class MemberController
         return new JsonResponse(['data' => ['id' => $membership->id, 'role' => $membership->role->value]]);
     }
 
+    #[ProblemResponse(ActionNotPermitted::class)]
+    #[ProblemResponse(LastOwnerRequired::class)]
     public function destroy(Request $request, string $member, TenantContext $context, Authorizer $authorizer, RemoveMember $remove): Response
     {
         $tenantId = $context->id();

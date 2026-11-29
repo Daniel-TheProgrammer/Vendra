@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Orders\Http\Controllers;
 
+use App\Modules\Catalog\Domain\InsufficientStock;
 use App\Modules\Orders\Application\Actions\CancelOrder;
 use App\Modules\Orders\Application\Actions\FulfilOrder;
 use App\Modules\Orders\Application\Actions\PlaceOrder;
@@ -11,17 +12,22 @@ use App\Modules\Orders\Application\Actions\UpdateShippingAddress;
 use App\Modules\Orders\Application\Queries\FindOrder;
 use App\Modules\Orders\Application\Queries\ListOrderEvents;
 use App\Modules\Orders\Application\Queries\ListOrders;
+use App\Modules\Orders\Domain\IllegalTransition;
+use App\Modules\Orders\Domain\OrderLineRejected;
 use App\Modules\Orders\Domain\OrderStatus;
+use App\Modules\Orders\Domain\ShippingAddressLocked;
 use App\Modules\Orders\Http\Requests\PlaceOrderRequest;
 use App\Modules\Orders\Http\Requests\ShippingAddressRequest;
 use App\Modules\Orders\Http\Resources\OrderEventResource;
 use App\Modules\Orders\Http\Resources\OrderResource;
 use App\Modules\Orders\Infrastructure\Models\Order;
 use App\Modules\Orders\Infrastructure\Models\OrderEventRecord;
+use App\Shared\Domain\Exception\VersionMismatch;
 use App\Shared\Infrastructure\Http\IfMatch;
 use App\Shared\Infrastructure\Http\Rfc3339;
 use App\Shared\Infrastructure\Http\SortParameter;
 use App\Shared\Infrastructure\Http\Versioning\VersionedRoute;
+use App\Shared\Infrastructure\OpenApi\ProblemResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -60,6 +66,8 @@ final class OrderController
         return $this->orderResponse($request, $find($order));
     }
 
+    #[ProblemResponse(OrderLineRejected::class)]
+    #[ProblemResponse(InsufficientStock::class)]
     public function store(PlaceOrderRequest $request, PlaceOrder $place): JsonResponse
     {
         $order = $place($request->toCommand($this->actorId($request)));
@@ -68,6 +76,8 @@ final class OrderController
             ->header('Location', VersionedRoute::url('orders.show', ['order' => $order->id]));
     }
 
+    #[ProblemResponse(IllegalTransition::class)]
+    #[ProblemResponse(VersionMismatch::class)]
     public function cancel(Request $request, string $order, CancelOrder $cancel): JsonResponse
     {
         $input = $request->validate(['reason' => ['sometimes', 'nullable', 'string', 'max:500']]);
@@ -80,6 +90,8 @@ final class OrderController
         ));
     }
 
+    #[ProblemResponse(IllegalTransition::class)]
+    #[ProblemResponse(VersionMismatch::class)]
     public function fulfil(Request $request, string $order, FulfilOrder $fulfil): JsonResponse
     {
         $input = $request->validate(['tracking_reference' => ['sometimes', 'nullable', 'string', 'max:100']]);
@@ -92,6 +104,8 @@ final class OrderController
         ));
     }
 
+    #[ProblemResponse(ShippingAddressLocked::class)]
+    #[ProblemResponse(VersionMismatch::class)]
     public function updateShippingAddress(ShippingAddressRequest $request, string $order, UpdateShippingAddress $update): JsonResponse
     {
         return $this->orderResponse($request, $update($order, $request->address(), $this->actorId($request), IfMatch::expectedVersion($request)));

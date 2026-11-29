@@ -6,8 +6,10 @@ namespace App\Modules\Identity\Http\Controllers;
 
 use App\Modules\Identity\Application\Actions\ResetPassword;
 use App\Modules\Identity\Application\Actions\SendPasswordResetLink;
+use App\Modules\Identity\Domain\InvalidPasswordReset;
 use App\Modules\Identity\Http\Requests\ForgotPasswordRequest;
 use App\Modules\Identity\Http\Requests\ResetPasswordRequest;
+use App\Shared\Infrastructure\OpenApi\ProblemResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Response;
 
@@ -26,6 +28,7 @@ final class PasswordController
         );
     }
 
+    #[ProblemResponse(InvalidPasswordReset::class)]
     public function reset(ResetPasswordRequest $request, ResetPassword $reset): Response
     {
         $reset($request->toCommand());

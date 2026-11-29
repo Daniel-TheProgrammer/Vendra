@@ -8,6 +8,9 @@ use App\Modules\Webhooks\Infrastructure\Models\WebhookDelivery;
 use App\Shared\Infrastructure\Http\Resources\ApiResource;
 use Illuminate\Http\Request;
 
+/**
+ * @mixin WebhookDelivery
+ */
 final class DeliveryResource extends ApiResource
 {
     public function __construct(

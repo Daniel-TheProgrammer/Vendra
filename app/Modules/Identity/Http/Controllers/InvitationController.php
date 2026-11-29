@@ -8,6 +8,9 @@ use App\Modules\Identity\Application\Actions\AcceptInvitation;
 use App\Modules\Identity\Application\Actions\InviteMember;
 use App\Modules\Identity\Application\Actions\RevokeInvitation;
 use App\Modules\Identity\Application\Services\Authorizer;
+use App\Modules\Identity\Domain\ActionNotPermitted;
+use App\Modules\Identity\Domain\AlreadyAMember;
+use App\Modules\Identity\Domain\InvalidInvitation;
 use App\Modules\Identity\Http\Concerns\ResolvesActorRole;
 use App\Modules\Identity\Http\Concerns\ResolvesPrincipal;
 use App\Modules\Identity\Http\Requests\AcceptInvitationRequest;
@@ -15,6 +18,7 @@ use App\Modules\Identity\Http\Requests\InviteMemberRequest;
 use App\Modules\Identity\Http\Resources\AuthSessionResource;
 use App\Modules\Identity\Infrastructure\Models\Invitation;
 use App\Shared\Application\Clock\Clock;
+use App\Shared\Infrastructure\OpenApi\ProblemResponse;
 use App\Shared\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -41,6 +45,8 @@ final class InvitationController
         return new JsonResponse(['data' => $open]);
     }
 
+    #[ProblemResponse(AlreadyAMember::class)]
+    #[ProblemResponse(ActionNotPermitted::class)]
     public function store(InviteMemberRequest $request, TenantContext $context, Authorizer $authorizer, InviteMember $invite): JsonResponse
     {
         $tenantId = $context->id();
@@ -63,6 +69,7 @@ final class InvitationController
         return response()->noContent();
     }
 
+    #[ProblemResponse(InvalidInvitation::class)]
     public function accept(AcceptInvitationRequest $request, AcceptInvitation $accept): AuthSessionResource
     {
         return new AuthSessionResource($accept($request->toCommand()));

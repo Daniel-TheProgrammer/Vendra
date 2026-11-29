@@ -8,6 +8,9 @@ use App\Modules\Identity\Application\Results\IssuedToken;
 use App\Shared\Infrastructure\Http\Resources\ApiResource;
 use Illuminate\Http\Request;
 
+/**
+ * @mixin IssuedToken
+ */
 final class IssuedTokenResource extends ApiResource
 {
     public function __construct(IssuedToken $token)

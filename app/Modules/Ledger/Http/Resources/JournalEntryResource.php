@@ -10,6 +10,9 @@ use App\Shared\Domain\Money\Money;
 use App\Shared\Infrastructure\Http\Resources\ApiResource;
 use Illuminate\Http\Request;
 
+/**
+ * @mixin JournalEntryRecord
+ */
 final class JournalEntryResource extends ApiResource
 {
     public function __construct(JournalEntryRecord $entry)

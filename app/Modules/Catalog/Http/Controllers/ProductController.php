@@ -10,7 +10,10 @@ use App\Modules\Catalog\Application\Actions\UpdateProduct;
 use App\Modules\Catalog\Application\Commands\CreateProductCommand;
 use App\Modules\Catalog\Application\Queries\FindProduct;
 use App\Modules\Catalog\Application\Queries\ListProducts;
+use App\Modules\Catalog\Domain\ProductIsArchived;
 use App\Modules\Catalog\Domain\ProductStatus;
+use App\Modules\Catalog\Domain\ProductVersionMismatch;
+use App\Modules\Catalog\Domain\SkuAlreadyExists;
 use App\Modules\Catalog\Http\Concerns\HandlesProductVersions;
 use App\Modules\Catalog\Http\Requests\StoreProductRequest;
 use App\Modules\Catalog\Http\Requests\UpdateProductRequest;
@@ -20,6 +23,7 @@ use App\Shared\Infrastructure\Http\Resources\SparseFieldset;
 use App\Shared\Infrastructure\Http\Rfc3339;
 use App\Shared\Infrastructure\Http\SortParameter;
 use App\Shared\Infrastructure\Http\Versioning\VersionedRoute;
+use App\Shared\Infrastructure\OpenApi\ProblemResponse;
 use App\Shared\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -67,6 +71,7 @@ final class ProductController
         return $this->productResponse($request, $find($product), fields: $fields);
     }
 
+    #[ProblemResponse(SkuAlreadyExists::class)]
     public function store(StoreProductRequest $request, TenantContext $context, CreateProduct $create): JsonResponse
     {
         $product = $create(new CreateProductCommand(
@@ -81,11 +86,14 @@ final class ProductController
             ->header('Location', VersionedRoute::url('products.show', ['product' => $product->id]));
     }
 
+    #[ProblemResponse(ProductVersionMismatch::class)]
+    #[ProblemResponse(ProductIsArchived::class)]
     public function update(UpdateProductRequest $request, string $product, UpdateProduct $update): JsonResponse
     {
         return $this->productResponse($request, $update($request->toCommand($product, $this->expectedVersion($request))));
     }
 
+    #[ProblemResponse(ProductVersionMismatch::class)]
     public function archive(Request $request, string $product, ArchiveProduct $archive): JsonResponse
     {
         return $this->productResponse($request, $archive($product, $this->expectedVersion($request)));

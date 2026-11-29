@@ -12,6 +12,8 @@ use Illuminate\Http\Request;
  * Never carries the signing secret: that has its own endpoint
  * (GET …/secret), so no response that may be stored (idempotency replays,
  * logs, caches) ever holds it.
+ *
+ * @mixin WebhookSubscription
  */
 final class SubscriptionResource extends ApiResource
 {

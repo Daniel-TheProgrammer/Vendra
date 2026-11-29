@@ -8,6 +8,9 @@ use App\Modules\Orders\Infrastructure\Models\OrderEventRecord;
 use App\Shared\Infrastructure\Http\Resources\ApiResource;
 use Illuminate\Http\Request;
 
+/**
+ * @mixin OrderEventRecord
+ */
 final class OrderEventResource extends ApiResource
 {
     public function __construct(OrderEventRecord $event)

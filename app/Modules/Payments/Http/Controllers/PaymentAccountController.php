@@ -7,11 +7,14 @@ namespace App\Modules\Payments\Http\Controllers;
 use App\Modules\Payments\Application\Services\PaymentAccounts;
 use App\Modules\Payments\Domain\PaymentAccountMissing;
 use App\Modules\Payments\Http\Resources\PaymentAccountResource;
+use App\Shared\Infrastructure\OpenApi\CreatesOnFirstWrite;
+use App\Shared\Infrastructure\OpenApi\ProblemResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 final class PaymentAccountController
 {
+    #[ProblemResponse(PaymentAccountMissing::class)]
     public function show(Request $request, PaymentAccounts $accounts): JsonResponse
     {
         $account = $accounts->find() ?? throw PaymentAccountMissing::forTenant();
@@ -22,6 +25,7 @@ final class PaymentAccountController
     /**
      * PUT /payments/account {"account_id": "acct_…"}
      */
+    #[CreatesOnFirstWrite]
     public function update(Request $request, PaymentAccounts $accounts): JsonResponse
     {
         $request->validate([
@@ -37,6 +41,7 @@ final class PaymentAccountController
      * The previous secret keeps verifying for previous_valid_hours (0 ends
      * it now), matching the overlap the provider gives when a secret is rolled.
      */
+    #[ProblemResponse(PaymentAccountMissing::class)]
     public function rotateWebhookSecret(Request $request, PaymentAccounts $accounts): JsonResponse
     {
         $request->validate([
