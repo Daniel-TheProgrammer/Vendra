@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Reporting\Infrastructure\Jobs;
 
 use App\Modules\Reporting\Application\ReadModels\RefreshSalesForOrder;
+use App\Shared\Infrastructure\Queue\QueueName;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -27,7 +28,9 @@ final class RefreshSalesReport implements ShouldQueue
         public readonly string $tenantId,
         public readonly string $orderId,
         public readonly string $occurredAt,
-    ) {}
+    ) {
+        $this->onQueue(QueueName::REPORTS);
+    }
 
     public function handle(RefreshSalesForOrder $refresh): void
     {

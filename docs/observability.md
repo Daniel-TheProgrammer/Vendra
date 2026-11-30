@@ -53,10 +53,81 @@ the dashboard and the alert rules):
 | Message | Written | Context |
 | --- | --- | --- |
 | `http.request` | once per request, when answered (not for `/up`, `/health`) | `method`, `status`, `duration_ms` |
-| `ops.snapshot` | every minute by the scheduler (`php artisan ops:snapshot`) | `queue_depth_<queue>`, `failed_jobs`, `outbox_pending`, `outbox_lag_seconds`, `outbox_dead` |
+| `ops.snapshot` | every minute by the scheduler (`php artisan ops:snapshot`) | `queue_depth_<queue>`, `queue_lag_seconds_<queue>`, `failed_jobs`, `outbox_pending`, `outbox_lag_seconds`, `outbox_dead` |
+| `health.check_failed` | a readiness check failed | `check`, `detail`, the exception |
 | `queue.job_failed` | a job failed for good | `queue`, `connection`, `reason` |
 | `webhook.delivery` | every delivery attempt | `status`, `attempt`, `response_code`, `response_ms`, ids |
 | `Ledger balance drift` | `ledger:reconcile` found one (critical) | the account and both balances |
+
+## Health
+
+| Endpoint | Question | Touches |
+| --- | --- | --- |
+| `GET /up` | is the process alive? (liveness) | nothing |
+| `GET /health` | can this instance serve traffic? (readiness) | every dependency |
+
+`/health` answers `200` when every component is usable and `503` when one is
+not, with each component's state:
+
+```json
+{"status":"degraded","checks":{"database":{"status":"ok","duration_ms":1.9},"redis":{"status":"failed","duration_ms":3.1,"detail":"unreachable"},"queue":{"status":"ok","duration_ms":0.8},"migrations":{"status":"ok","duration_ms":4.2},"meilisearch":{"status":"ok","duration_ms":6.0}}}
+```
+
+| Component | Passes when |
+| --- | --- |
+| `database` | PostgreSQL answers a query |
+| `redis` | Redis answers `PING` |
+| `queue` | no queue's oldest waiting job is older than `HEALTH_QUEUE_LAG_SECONDS` (300) |
+| `migrations` | none is pending: a new release is not ready until its migrations ran |
+| `meilisearch` | Meilisearch reports `available` (only when it is the search engine) |
+
+The endpoint needs no credentials, so `detail` never says why a dependency
+is unreachable (that may name hosts); the reason is in the
+`health.check_failed` log line. Callers decide on the status code: Docker's
+health check on the `nginx` service, and the deploy script before it sends a
+new release traffic. A module adds the checks for what it owns by tagging a
+`HealthCheck` with `HealthCheck::TAG`.
+
+## Queues
+
+Horizon runs the workers (`php artisan horizon`, the `worker` service), one
+supervisor per queue so a flood on one cannot starve another:
+
+| Queue | Carries |
+| --- | --- |
+| `critical` | Stripe events, outbox publishing, releasing payments |
+| `default` | search indexing, product imports, mail |
+| `webhooks` | deliveries to tenants' endpoints |
+| `reports` | report refreshes and exports |
+
+A job names its queue (`QueueName`); process counts per environment are in
+`config/horizon.php`. The dashboard is at `/horizon`: open in development,
+behind `HORIZON_USERNAME` / `HORIZON_PASSWORD` elsewhere, and absent when
+they are not set. It shows job payloads of every tenant, so those are
+operator credentials. Horizon notifies `HORIZON_ALERT_EMAIL` /
+`HORIZON_ALERT_SLACK_WEBHOOK_URL` when a queue's wait passes its limit
+(`horizon.waits`); a job that fails for good writes `queue.job_failed`, which
+the *Jobs failing* alert counts.
+
+## Alerts
+
+Grafana evaluates the rules in
+`docker/observability/grafana/provisioning/alerting/rules.yaml` every minute
+and notifies the `vendra-on-call` contact point: `ALERT_EMAIL` and the Slack
+incoming webhook `ALERT_SLACK_WEBHOOK_URL`.
+
+| Rule | Fires when | Severity | Runbook |
+| --- | --- | --- | --- |
+| API error rate | more than 2% of requests were 5xx, for 5 minutes | critical | [index](runbooks/README.md) |
+| Queue lag | a queue's oldest job has waited over 300 s, for 5 minutes | critical | [queue backlog](runbooks/queue-backlog.md) |
+| Outbox lag | the oldest unpublished event has waited over 300 s, for 5 minutes | critical | [stuck outbox](runbooks/stuck-outbox.md) |
+| Ledger reconciliation drift | `ledger:reconcile` found any drift in the last 24 hours | critical | [index](runbooks/README.md) |
+| Webhook dead-letter growth | more than 10 deliveries were given up on in an hour | warning | [queue backlog](runbooks/queue-backlog.md) |
+| Jobs failing | more than 5 jobs failed for good in 15 minutes | warning | [queue backlog](runbooks/queue-backlog.md) |
+| Operations snapshot missing | no `ops.snapshot` line for 5 minutes: the rules above are blind | warning | [index](runbooks/README.md) |
+
+Critical alerts repeat hourly while firing, warnings every eight hours.
+Thresholds are in the rule file; change them there, in a pull request.
 
 ## Traces
 

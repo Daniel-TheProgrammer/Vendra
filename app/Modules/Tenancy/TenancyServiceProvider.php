@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Tenancy;
 
 use App\Modules\Tenancy\Console\TenantCreateCommand;
+use App\Modules\Tenancy\Console\TenantFeatureCommand;
 use App\Modules\Tenancy\Console\TenantListCommand;
 use App\Modules\Tenancy\Console\TenantRunCommand;
 use App\Modules\Tenancy\Domain\Events\TenantCreated;
@@ -26,6 +27,7 @@ final class TenancyServiceProvider extends ModuleServiceProvider
     {
         return [
             TenantCreateCommand::class,
+            TenantFeatureCommand::class,
             TenantListCommand::class,
             TenantRunCommand::class,
         ];

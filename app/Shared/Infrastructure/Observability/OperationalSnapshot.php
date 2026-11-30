@@ -38,14 +38,15 @@ final readonly class OperationalSnapshot
     public function measure(): array
     {
         return [
-            ...$this->queueDepths(),
+            ...$this->prefixed('queue_depth_', $this->queueDepths()),
+            ...$this->prefixed('queue_lag_seconds_', $this->queueLags()),
             'failed_jobs' => $this->failedJobs instanceof CountableFailedJobProvider ? $this->failedJobs->count() : 0,
             ...$this->outbox(),
         ];
     }
 
     /**
-     * Jobs waiting, delayed or reserved, per queue.
+     * Jobs waiting, delayed or reserved, by queue name.
      *
      * @return array<string, int>
      */
@@ -54,13 +55,57 @@ final readonly class OperationalSnapshot
         $connection = $this->queues->connection();
         $depths = [];
 
-        foreach ($this->config->array('observability.queues', ['default']) as $queue) {
-            if (is_string($queue)) {
-                $depths['queue_depth_'.str_replace('-', '_', $queue)] = $connection->size($queue);
-            }
+        foreach ($this->queueNames() as $queue) {
+            $depths[$queue] = $connection->size($queue);
         }
 
         return $depths;
+    }
+
+    /**
+     * How long the oldest waiting job has waited, by queue name: zero when
+     * nothing waits. Depth says how much work there is; this says whether the
+     * workers are keeping up with it.
+     *
+     * @return array<string, int>
+     */
+    public function queueLags(): array
+    {
+        $connection = $this->queues->connection();
+        $now = $this->clock->now()->getTimestamp();
+        $lags = [];
+
+        foreach ($this->queueNames() as $queue) {
+            $oldest = $connection->creationTimeOfOldestPendingJob($queue);
+            $lags[$queue] = $oldest === null ? 0 : max(0, $now - $oldest);
+        }
+
+        return $lags;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function queueNames(): array
+    {
+        return array_values(array_filter($this->config->array('observability.queues'), is_string(...)));
+    }
+
+    /**
+     * Log field names: one per queue, safe as a LogQL label.
+     *
+     * @param  array<string, int>  $byQueue
+     * @return array<string, int>
+     */
+    private function prefixed(string $prefix, array $byQueue): array
+    {
+        $fields = [];
+
+        foreach ($byQueue as $queue => $value) {
+            $fields[$prefix.str_replace('-', '_', $queue)] = $value;
+        }
+
+        return $fields;
     }
 
     /**

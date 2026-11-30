@@ -226,6 +226,7 @@ final class ApiContractTest extends TestCase
             },
             'roles.index' => fn (): array => [$this->asOwner()->getJson($this->url('roles')), 200],
             'tenant.show' => fn (): array => [$this->asOwner()->getJson($this->url('tenant')), 200],
+            'me.features' => fn (): array => [$this->asOwner()->getJson($this->url('me/features')), 200],
 
             // Catalog
             'products.index' => fn (): array => [$this->withProduct()->getJson($this->url('products?sort=-name&per_page=5')), 200],

@@ -16,6 +16,7 @@ use App\Shared\Infrastructure\Http\Middleware\SecurityHeaders;
 use App\Shared\Infrastructure\Http\Middleware\ThrottleAnonymousClients;
 use App\Shared\Infrastructure\Http\Problem\ProblemRenderer;
 use App\Shared\Infrastructure\Http\Versioning\AnnounceDeprecation;
+use App\Shared\Infrastructure\Http\Versioning\RequireEnabledVersion;
 use App\Shared\Infrastructure\Logging\LogRequest;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -32,6 +33,7 @@ return Application::configure(basePath: dirname(__DIR__))
         apiPrefix: 'api/v1',
         then: static function (): void {
             Route::group([], __DIR__.'/../routes/docs.php');
+            Route::group([], __DIR__.'/../routes/health.php');
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
@@ -54,9 +56,11 @@ return Application::configure(basePath: dirname(__DIR__))
             prepend: [ThrottleAnonymousClients::class, LimitRequestSize::class, NegotiateContent::class],
         );
 
-        // "tenant" after authentication: who the tenant is, then its plan limits.
+        // "tenant" after authentication: who the tenant is, whether it has this
+        // API version, then its plan limits.
         $middleware->group('tenant', [
             ResolveTenant::class,
+            RequireEnabledVersion::class,
             EnforceRateLimits::class,
         ]);
 

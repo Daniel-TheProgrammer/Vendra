@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Payments\Infrastructure\Jobs;
 
 use App\Modules\Payments\Infrastructure\Webhooks\StripeEventProcessor;
+use App\Shared\Infrastructure\Queue\QueueName;
 use App\Shared\Tenancy\TenantContext;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -37,7 +38,9 @@ final class ProcessPaymentEvent implements ShouldQueue
     public function __construct(
         public readonly string $eventId,
         public readonly string $tenantId,
-    ) {}
+    ) {
+        $this->onQueue(QueueName::CRITICAL);
+    }
 
     public function handle(TenantContext $tenant, StripeEventProcessor $process): void
     {

@@ -1,225 +1,480 @@
 {
-  "uid": "vendra-overview",
-  "title": "Vendra overview",
-  "description": "Provisioned from docker/observability/grafana/dashboards. Every panel is a LogQL query over the JSON log lines (docs/observability.md).",
-  "tags": ["vendra"],
-  "timezone": "utc",
-  "schemaVersion": 39,
-  "version": 1,
-  "editable": false,
-  "graphTooltip": 1,
-  "refresh": "30s",
-  "time": { "from": "now-1h", "to": "now" },
-  "templating": { "list": [] },
-  "annotations": { "list": [] },
-  "panels": [
-    {
-      "id": 1,
-      "type": "timeseries",
-      "title": "Requests per second",
-      "gridPos": { "x": 0, "y": 0, "w": 8, "h": 8 },
-      "datasource": { "type": "loki", "uid": "loki" },
-      "fieldConfig": { "defaults": { "unit": "reqps", "min": 0 }, "overrides": [] },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": { "type": "loki", "uid": "loki" },
-          "expr": "sum(rate({service_name=\"app\"} |= \"http.request\" | json | message=\"http.request\" [$__auto]))",
-          "legendFormat": "all routes"
-        }
-      ]
+    "uid": "vendra-overview",
+    "title": "Vendra overview",
+    "description": "Provisioned from docker/observability/grafana/dashboards. Every panel is a LogQL query over the JSON log lines (docs/observability.md).",
+    "tags": [
+        "vendra"
+    ],
+    "timezone": "utc",
+    "schemaVersion": 39,
+    "version": 1,
+    "editable": false,
+    "graphTooltip": 1,
+    "refresh": "30s",
+    "time": {
+        "from": "now-1h",
+        "to": "now"
     },
-    {
-      "id": 2,
-      "type": "timeseries",
-      "title": "Server errors (5xx), % of requests",
-      "gridPos": { "x": 8, "y": 0, "w": 8, "h": 8 },
-      "datasource": { "type": "loki", "uid": "loki" },
-      "fieldConfig": { "defaults": { "unit": "percent", "min": 0 }, "overrides": [] },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": { "type": "loki", "uid": "loki" },
-          "expr": "100 * (sum(rate({service_name=\"app\"} |= \"http.request\" | json | message=\"http.request\" | context_status >= 500 [$__auto])) or vector(0)) / sum(rate({service_name=\"app\"} |= \"http.request\" | json | message=\"http.request\" [$__auto]))",
-          "legendFormat": "5xx"
-        }
-      ]
+    "templating": {
+        "list": []
     },
-    {
-      "id": 3,
-      "type": "timeseries",
-      "title": "Latency p95 by route",
-      "gridPos": { "x": 16, "y": 0, "w": 8, "h": 8 },
-      "datasource": { "type": "loki", "uid": "loki" },
-      "fieldConfig": { "defaults": { "unit": "ms", "min": 0 }, "overrides": [] },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": { "type": "loki", "uid": "loki" },
-          "expr": "topk(10, quantile_over_time(0.95, {service_name=\"app\"} |= \"http.request\" | json | message=\"http.request\" | unwrap context_duration_ms | __error__=\"\" [$__auto]) by (route))",
-          "legendFormat": "{{route}}"
-        }
-      ]
+    "annotations": {
+        "list": []
     },
-    {
-      "id": 4,
-      "type": "timeseries",
-      "title": "Queue depth",
-      "description": "Jobs waiting, delayed or reserved (ops:snapshot, every minute).",
-      "gridPos": { "x": 0, "y": 8, "w": 8, "h": 8 },
-      "datasource": { "type": "loki", "uid": "loki" },
-      "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] },
-      "targets": [
+    "panels": [
         {
-          "refId": "A",
-          "datasource": { "type": "loki", "uid": "loki" },
-          "expr": "max(max_over_time({service_name=\"scheduler\"} |= \"ops.snapshot\" | json | message=\"ops.snapshot\" | unwrap context_queue_depth_default | __error__=\"\" [2m]))",
-          "legendFormat": "default"
-        }
-      ]
-    },
-    {
-      "id": 5,
-      "type": "timeseries",
-      "title": "Failed jobs",
-      "description": "Jobs that failed for good, per 5 minutes, and the size of the failed_jobs table.",
-      "gridPos": { "x": 8, "y": 8, "w": 8, "h": 8 },
-      "datasource": { "type": "loki", "uid": "loki" },
-      "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": { "type": "loki", "uid": "loki" },
-          "expr": "sum(count_over_time({service_name=~\".+\"} |= \"queue.job_failed\" | json | message=\"queue.job_failed\" [5m])) or vector(0)",
-          "legendFormat": "failed in 5m"
+            "id": 1,
+            "type": "timeseries",
+            "title": "Requests per second",
+            "gridPos": {
+                "x": 0,
+                "y": 0,
+                "w": 8,
+                "h": 8
+            },
+            "datasource": {
+                "type": "loki",
+                "uid": "loki"
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "reqps",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "sum(rate({service_name=\"app\"} |= \"http.request\" | json | message=\"http.request\" [$__auto]))",
+                    "legendFormat": "all routes"
+                }
+            ]
         },
         {
-          "refId": "B",
-          "datasource": { "type": "loki", "uid": "loki" },
-          "expr": "max(max_over_time({service_name=\"scheduler\"} |= \"ops.snapshot\" | json | message=\"ops.snapshot\" | unwrap context_failed_jobs | __error__=\"\" [2m]))",
-          "legendFormat": "in failed_jobs"
-        }
-      ]
-    },
-    {
-      "id": 6,
-      "type": "timeseries",
-      "title": "Outbox lag",
-      "description": "Age of the oldest domain event that is due but not yet published (ADR 0010).",
-      "gridPos": { "x": 16, "y": 8, "w": 8, "h": 8 },
-      "datasource": { "type": "loki", "uid": "loki" },
-      "fieldConfig": { "defaults": { "unit": "s", "min": 0 }, "overrides": [] },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": { "type": "loki", "uid": "loki" },
-          "expr": "max(max_over_time({service_name=\"scheduler\"} |= \"ops.snapshot\" | json | message=\"ops.snapshot\" | unwrap context_outbox_lag_seconds | __error__=\"\" [2m]))",
-          "legendFormat": "oldest due event"
-        }
-      ]
-    },
-    {
-      "id": 7,
-      "type": "timeseries",
-      "title": "Webhook delivery success rate",
-      "description": "Successful attempts as a share of all attempts, over 15 minutes.",
-      "gridPos": { "x": 0, "y": 16, "w": 8, "h": 8 },
-      "datasource": { "type": "loki", "uid": "loki" },
-      "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100 }, "overrides": [] },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": { "type": "loki", "uid": "loki" },
-          "expr": "100 * (sum(count_over_time({service_name=~\".+\"} |= \"webhook.delivery\" | json | message=\"webhook.delivery\" | context_status=\"succeeded\" [15m])) or vector(0)) / sum(count_over_time({service_name=~\".+\"} |= \"webhook.delivery\" | json | message=\"webhook.delivery\" [15m]))",
-          "legendFormat": "succeeded"
-        }
-      ]
-    },
-    {
-      "id": 8,
-      "type": "stat",
-      "title": "Webhook deliveries dead-lettered (24h)",
-      "gridPos": { "x": 8, "y": 16, "w": 4, "h": 8 },
-      "datasource": { "type": "loki", "uid": "loki" },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] }
-        },
-        "overrides": []
-      },
-      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value" },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": { "type": "loki", "uid": "loki" },
-          "expr": "sum(count_over_time({service_name=~\".+\"} |= \"webhook.delivery\" | json | message=\"webhook.delivery\" | context_status=\"dead\" [24h])) or vector(0)",
-          "instant": true
-        }
-      ]
-    },
-    {
-      "id": 9,
-      "type": "stat",
-      "title": "Ledger reconciliation drift (24h)",
-      "description": "Accounts whose stored balance disagreed with their journal lines at the nightly ledger:reconcile. Anything but zero is an incident.",
-      "gridPos": { "x": 12, "y": 16, "w": 4, "h": 8 },
-      "datasource": { "type": "loki", "uid": "loki" },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] }
-        },
-        "overrides": []
-      },
-      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value" },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": { "type": "loki", "uid": "loki" },
-          "expr": "sum(count_over_time({service_name=~\".+\"} |= \"Ledger balance drift\" | json | message=\"Ledger balance drift\" [24h])) or vector(0)",
-          "instant": true
-        }
-      ]
-    },
-    {
-      "id": 10,
-      "type": "timeseries",
-      "title": "Outbox backlog",
-      "description": "Events due but unpublished, and events given up on.",
-      "gridPos": { "x": 16, "y": 16, "w": 8, "h": 8 },
-      "datasource": { "type": "loki", "uid": "loki" },
-      "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": { "type": "loki", "uid": "loki" },
-          "expr": "max(max_over_time({service_name=\"scheduler\"} |= \"ops.snapshot\" | json | message=\"ops.snapshot\" | unwrap context_outbox_pending | __error__=\"\" [2m]))",
-          "legendFormat": "pending"
+            "id": 2,
+            "type": "timeseries",
+            "title": "Server errors (5xx), % of requests",
+            "gridPos": {
+                "x": 8,
+                "y": 0,
+                "w": 8,
+                "h": 8
+            },
+            "datasource": {
+                "type": "loki",
+                "uid": "loki"
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "percent",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "100 * (sum(rate({service_name=\"app\"} |= \"http.request\" | json | message=\"http.request\" | context_status >= 500 [$__auto])) or vector(0)) / sum(rate({service_name=\"app\"} |= \"http.request\" | json | message=\"http.request\" [$__auto]))",
+                    "legendFormat": "5xx"
+                }
+            ]
         },
         {
-          "refId": "B",
-          "datasource": { "type": "loki", "uid": "loki" },
-          "expr": "max(max_over_time({service_name=\"scheduler\"} |= \"ops.snapshot\" | json | message=\"ops.snapshot\" | unwrap context_outbox_dead | __error__=\"\" [2m]))",
-          "legendFormat": "dead"
-        }
-      ]
-    },
-    {
-      "id": 11,
-      "type": "logs",
-      "title": "Errors",
-      "description": "Every error line, newest first. A line's trace_id opens its trace in Tempo.",
-      "gridPos": { "x": 0, "y": 24, "w": 24, "h": 10 },
-      "datasource": { "type": "loki", "uid": "loki" },
-      "options": { "showTime": true, "wrapLogMessage": true, "sortOrder": "Descending", "enableLogDetails": true },
-      "targets": [
+            "id": 3,
+            "type": "timeseries",
+            "title": "Latency p95 by route",
+            "gridPos": {
+                "x": 16,
+                "y": 0,
+                "w": 8,
+                "h": 8
+            },
+            "datasource": {
+                "type": "loki",
+                "uid": "loki"
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "ms",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "topk(10, quantile_over_time(0.95, {service_name=\"app\"} |= \"http.request\" | json | message=\"http.request\" | unwrap context_duration_ms | __error__=\"\" [$__auto]) by (route))",
+                    "legendFormat": "{{route}}"
+                }
+            ]
+        },
         {
-          "refId": "A",
-          "datasource": { "type": "loki", "uid": "loki" },
-          "expr": "{service_name=~\".+\"} | json | level=~\"error|critical|alert|emergency\""
+            "id": 4,
+            "type": "timeseries",
+            "title": "Queue depth",
+            "description": "Jobs waiting, delayed or reserved (ops:snapshot, every minute).",
+            "gridPos": {
+                "x": 0,
+                "y": 8,
+                "w": 8,
+                "h": 8
+            },
+            "datasource": {
+                "type": "loki",
+                "uid": "loki"
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "max(max_over_time({service_name=\"scheduler\"} |= \"ops.snapshot\" | json | message=\"ops.snapshot\" | unwrap context_queue_depth_critical | __error__=\"\" [2m]))",
+                    "legendFormat": "critical"
+                },
+                {
+                    "refId": "B",
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "max(max_over_time({service_name=\"scheduler\"} |= \"ops.snapshot\" | json | message=\"ops.snapshot\" | unwrap context_queue_depth_default | __error__=\"\" [2m]))",
+                    "legendFormat": "default"
+                },
+                {
+                    "refId": "C",
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "max(max_over_time({service_name=\"scheduler\"} |= \"ops.snapshot\" | json | message=\"ops.snapshot\" | unwrap context_queue_depth_webhooks | __error__=\"\" [2m]))",
+                    "legendFormat": "webhooks"
+                },
+                {
+                    "refId": "D",
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "max(max_over_time({service_name=\"scheduler\"} |= \"ops.snapshot\" | json | message=\"ops.snapshot\" | unwrap context_queue_depth_reports | __error__=\"\" [2m]))",
+                    "legendFormat": "reports"
+                }
+            ]
+        },
+        {
+            "id": 5,
+            "type": "timeseries",
+            "title": "Failed jobs",
+            "description": "Jobs that failed for good, per 5 minutes, and the size of the failed_jobs table.",
+            "gridPos": {
+                "x": 8,
+                "y": 8,
+                "w": 8,
+                "h": 8
+            },
+            "datasource": {
+                "type": "loki",
+                "uid": "loki"
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "sum(count_over_time({service_name=~\".+\"} |= \"queue.job_failed\" | json | message=\"queue.job_failed\" [5m])) or vector(0)",
+                    "legendFormat": "failed in 5m"
+                },
+                {
+                    "refId": "B",
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "max(max_over_time({service_name=\"scheduler\"} |= \"ops.snapshot\" | json | message=\"ops.snapshot\" | unwrap context_failed_jobs | __error__=\"\" [2m]))",
+                    "legendFormat": "in failed_jobs"
+                }
+            ]
+        },
+        {
+            "id": 6,
+            "type": "timeseries",
+            "title": "Outbox lag",
+            "description": "Age of the oldest domain event that is due but not yet published (ADR 0010).",
+            "gridPos": {
+                "x": 16,
+                "y": 8,
+                "w": 8,
+                "h": 8
+            },
+            "datasource": {
+                "type": "loki",
+                "uid": "loki"
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "s",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "max(max_over_time({service_name=\"scheduler\"} |= \"ops.snapshot\" | json | message=\"ops.snapshot\" | unwrap context_outbox_lag_seconds | __error__=\"\" [2m]))",
+                    "legendFormat": "oldest due event"
+                }
+            ]
+        },
+        {
+            "id": 7,
+            "type": "timeseries",
+            "title": "Webhook delivery success rate",
+            "description": "Successful attempts as a share of all attempts, over 15 minutes.",
+            "gridPos": {
+                "x": 0,
+                "y": 16,
+                "w": 8,
+                "h": 8
+            },
+            "datasource": {
+                "type": "loki",
+                "uid": "loki"
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "percent",
+                    "min": 0,
+                    "max": 100
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "100 * (sum(count_over_time({service_name=~\".+\"} |= \"webhook.delivery\" | json | message=\"webhook.delivery\" | context_status=\"succeeded\" [15m])) or vector(0)) / sum(count_over_time({service_name=~\".+\"} |= \"webhook.delivery\" | json | message=\"webhook.delivery\" [15m]))",
+                    "legendFormat": "succeeded"
+                }
+            ]
+        },
+        {
+            "id": 8,
+            "type": "stat",
+            "title": "Webhook deliveries dead-lettered (24h)",
+            "gridPos": {
+                "x": 8,
+                "y": 16,
+                "w": 4,
+                "h": 8
+            },
+            "datasource": {
+                "type": "loki",
+                "uid": "loki"
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            },
+                            {
+                                "color": "red",
+                                "value": 1
+                            }
+                        ]
+                    }
+                },
+                "overrides": []
+            },
+            "options": {
+                "reduceOptions": {
+                    "calcs": [
+                        "lastNotNull"
+                    ]
+                },
+                "colorMode": "value"
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "sum(count_over_time({service_name=~\".+\"} |= \"webhook.delivery\" | json | message=\"webhook.delivery\" | context_status=\"dead\" [24h])) or vector(0)",
+                    "instant": true
+                }
+            ]
+        },
+        {
+            "id": 9,
+            "type": "stat",
+            "title": "Ledger reconciliation drift (24h)",
+            "description": "Accounts whose stored balance disagreed with their journal lines at the nightly ledger:reconcile. Anything but zero is an incident.",
+            "gridPos": {
+                "x": 12,
+                "y": 16,
+                "w": 4,
+                "h": 8
+            },
+            "datasource": {
+                "type": "loki",
+                "uid": "loki"
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            },
+                            {
+                                "color": "red",
+                                "value": 1
+                            }
+                        ]
+                    }
+                },
+                "overrides": []
+            },
+            "options": {
+                "reduceOptions": {
+                    "calcs": [
+                        "lastNotNull"
+                    ]
+                },
+                "colorMode": "value"
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "sum(count_over_time({service_name=~\".+\"} |= \"Ledger balance drift\" | json | message=\"Ledger balance drift\" [24h])) or vector(0)",
+                    "instant": true
+                }
+            ]
+        },
+        {
+            "id": 10,
+            "type": "timeseries",
+            "title": "Outbox backlog",
+            "description": "Events due but unpublished, and events given up on.",
+            "gridPos": {
+                "x": 16,
+                "y": 16,
+                "w": 8,
+                "h": 8
+            },
+            "datasource": {
+                "type": "loki",
+                "uid": "loki"
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "max(max_over_time({service_name=\"scheduler\"} |= \"ops.snapshot\" | json | message=\"ops.snapshot\" | unwrap context_outbox_pending | __error__=\"\" [2m]))",
+                    "legendFormat": "pending"
+                },
+                {
+                    "refId": "B",
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "max(max_over_time({service_name=\"scheduler\"} |= \"ops.snapshot\" | json | message=\"ops.snapshot\" | unwrap context_outbox_dead | __error__=\"\" [2m]))",
+                    "legendFormat": "dead"
+                }
+            ]
+        },
+        {
+            "id": 11,
+            "type": "logs",
+            "title": "Errors",
+            "description": "Every error line, newest first. A line's trace_id opens its trace in Tempo.",
+            "gridPos": {
+                "x": 0,
+                "y": 24,
+                "w": 24,
+                "h": 10
+            },
+            "datasource": {
+                "type": "loki",
+                "uid": "loki"
+            },
+            "options": {
+                "showTime": true,
+                "wrapLogMessage": true,
+                "sortOrder": "Descending",
+                "enableLogDetails": true
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "{service_name=~\".+\"} | json | level=~\"error|critical|alert|emergency\""
+                }
+            ]
         }
-      ]
-    }
-  ]
+    ]
 }

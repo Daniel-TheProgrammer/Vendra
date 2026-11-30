@@ -54,16 +54,19 @@ services:
       app:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1/up > /dev/null || exit 1"]
+      # Readiness: healthy only while every dependency is usable
+      # (docs/observability.md). Liveness is GET /up.
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1/health > /dev/null || exit 1"]
       interval: 10s
-      timeout: 3s
+      timeout: 5s
       retries: 3
       start_period: 10s
     restart: unless-stopped
 
   worker:
     <<: *app
-    command: ["php", "artisan", "queue:work", "redis", "--tries=3", "--backoff=5", "--max-time=3600", "--memory=256"]
+    # Horizon: one supervisor per queue (config/horizon.php).
+    command: ["php", "artisan", "horizon"]
     healthcheck:
       disable: true
     stop_grace_period: 60s
@@ -198,6 +201,16 @@ services:
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/vendra-overview.json
+      # Alert notifications (provisioning/alerting). The placeholders keep the
+      # rules provisioned on a machine that has nowhere to send them.
+      GF_SMTP_ENABLED: "true"
+      GF_SMTP_HOST: ${GRAFANA_SMTP_HOST:-mailpit:1025}
+      GF_SMTP_USER: ${GRAFANA_SMTP_USER:-}
+      GF_SMTP_PASSWORD: ${GRAFANA_SMTP_PASSWORD:-}
+      GF_SMTP_FROM_ADDRESS: ${GRAFANA_SMTP_FROM:-alerts@vendra.local}
+      GF_SMTP_SKIP_VERIFY: ${GRAFANA_SMTP_SKIP_VERIFY:-true}
+      ALERT_EMAIL: ${ALERT_EMAIL:-on-call@vendra.local}
+      ALERT_SLACK_WEBHOOK_URL: ${ALERT_SLACK_WEBHOOK_URL:-https://hooks.slack.invalid/not-configured}
     volumes:
       - ./docker/observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./docker/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro

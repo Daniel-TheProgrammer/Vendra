@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Reporting\Infrastructure\Jobs;
 
 use App\Modules\Reporting\Application\Exports\BuildExport;
+use App\Shared\Infrastructure\Queue\QueueName;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Throwable;
@@ -23,7 +24,9 @@ final class BuildReportExport implements ShouldQueue
     public function __construct(
         public readonly string $tenantId,
         public readonly string $exportId,
-    ) {}
+    ) {
+        $this->onQueue(QueueName::REPORTS);
+    }
 
     public function handle(BuildExport $build): void
     {
