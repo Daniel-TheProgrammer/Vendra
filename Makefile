@@ -9,7 +9,7 @@ APP     := $(COMPOSE) exec app
 ARTISAN := $(APP) php artisan
 
 .PHONY: help setup up down restart build sh logs ps \
-        migrate fresh seed test test-coverage check lint lint-fix stan rector deptrac hooks
+        migrate fresh seed test test-coverage check lint lint-fix stan rector deptrac hooks \n        release-start release-finish changelog server-status restore-drill rollback
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -80,3 +80,29 @@ deptrac: ## Module dependency rules
 
 hooks: ## Point git at the versioned hooks directory
 	git config core.hooksPath .githooks
+
+# --- Releases and servers (docs/releasing.md, docs/deployment.md) -------------
+# HOST is the server's SSH destination for the deploy account: deploy@staging.example.com
+
+release-start: ## Cut release/v$(VERSION) from develop: bump, changelog
+	@test -n "$(VERSION)" || { echo "usage: make release-start VERSION=1.2.0"; exit 2; }
+	scripts/release start $(VERSION)
+
+release-finish: ## Merge release/v$(VERSION) to main, tag, merge back; asks before pushing
+	@test -n "$(VERSION)" || { echo "usage: make release-finish VERSION=1.2.0"; exit 2; }
+	scripts/release finish $(VERSION)
+
+changelog: ## Preview the changelog since the last tag
+	@scripts/changelog unreleased
+
+server-status: ## What runs on a server: make server-status HOST=deploy@host
+	@test -n "$(HOST)" || { echo "usage: make server-status HOST=deploy@host"; exit 2; }
+	ssh $(HOST) /srv/vendra/bin/status
+
+restore-drill: ## Restore the newest backup into a scratch database and check it: make restore-drill HOST=deploy@host
+	@test -n "$(HOST)" || { echo "usage: make restore-drill HOST=deploy@host"; exit 2; }
+	ssh $(HOST) /srv/vendra/bin/restore-drill
+
+rollback: ## Put the previous release back: make rollback HOST=deploy@host [TAG=1.1.0]
+	@test -n "$(HOST)" || { echo "usage: make rollback HOST=deploy@host [TAG=1.1.0]"; exit 2; }
+	ssh $(HOST) /srv/vendra/bin/rollback $(TAG)
