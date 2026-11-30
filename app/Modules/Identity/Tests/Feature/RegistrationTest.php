@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Modules\Identity\Tests\Feature;
 
 use App\Modules\Identity\Infrastructure\Models\User;
+use App\Modules\Identity\Infrastructure\Notifications\VerifyEmailAddress;
 use App\Modules\Tenancy\Infrastructure\Models\Tenant;
-use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Notifications\SendQueuedNotifications;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -55,12 +57,27 @@ final class RegistrationTest extends TestCase
         $tenant = Tenant::query()->where('slug', 'analytical-engines')->firstOrFail();
         $this->assertDatabaseHas('memberships', ['user_id' => $user->id, 'tenant_id' => $tenant->id, 'role' => 'owner']);
         $this->assertDatabaseHas('audit_logs', ['action' => 'auth.registered', 'actor_id' => $user->id, 'tenant_id' => $tenant->id]);
-        Notification::assertSentTo($user, VerifyEmail::class);
+        Notification::assertSentTo($user, VerifyEmailAddress::class);
 
         $this->forgetAuthenticatedUser();
         $this->withToken($token)->getJson('/api/v1/me')
             ->assertOk()
             ->assertJsonPath('data.tenant.id', $tenant->id);
+    }
+
+    #[Test]
+    public function a_mail_outage_does_not_fail_the_signup(): void
+    {
+        // The verification email waits on the queue; nothing is sent inline.
+        Queue::fake();
+        config(['mail.default' => 'smtp', 'mail.mailers.smtp.host' => '127.0.0.1', 'mail.mailers.smtp.port' => 1]);
+
+        $this->postJson('/api/v1/auth/register', $this->payload())->assertCreated();
+
+        Queue::assertPushed(
+            SendQueuedNotifications::class,
+            static fn (SendQueuedNotifications $job): bool => $job->notification instanceof VerifyEmailAddress,
+        );
     }
 
     #[Test]
