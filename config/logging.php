@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Shared\Infrastructure\Logging\AddRoute;
+use App\Shared\Infrastructure\Logging\AddTraceIds;
 use App\Shared\Infrastructure\Logging\JsonLineFormatter;
 use Monolog\Handler\NullHandler;
 use Monolog\Handler\StreamHandler;
@@ -122,7 +123,7 @@ return [
                 'stream' => 'php://stderr',
             ],
             'formatter' => JsonLineFormatter::class,
-            'processors' => [PsrLogMessageProcessor::class, AddRoute::class],
+            'processors' => [PsrLogMessageProcessor::class, AddRoute::class, AddTraceIds::class],
         ],
 
         'syslog' => [

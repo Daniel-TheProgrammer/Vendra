@@ -58,6 +58,10 @@ services:
     ports:
       - "${FORWARD_MAILPIT_PORT:-8025}:8025"
 
+  grafana:
+    ports:
+      - "${FORWARD_GRAFANA_PORT:-3030}:3000"
+
   # S3-compatible storage for report exports (docs/reporting.md). Servers
   # use S3 itself; the app only ever sees the AWS_* variables.
   # MinIO (release 2025-04-22) as packaged by Bitnami: MinIO no longer

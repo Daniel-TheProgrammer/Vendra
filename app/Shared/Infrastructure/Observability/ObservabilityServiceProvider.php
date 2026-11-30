@@ -15,7 +15,11 @@ use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\ServiceProvider;
+use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Trace\TracerProviderInterface;
+use OpenTelemetry\Context\Propagation\TextMapPropagatorInterface;
 use Psr\Http\Message\RequestInterface;
+use Psr\Log\LoggerInterface;
 
 /**
  * Keeps the correlation fields of LogContext current, so every log line
@@ -25,8 +29,30 @@ use Psr\Http\Message\RequestInterface;
  */
 final class ObservabilityServiceProvider extends ServiceProvider
 {
+    public const JOB_FAILED = 'queue.job_failed';
+
+    public function register(): void
+    {
+        // The SDK configures these from OTEL_*; no-ops while tracing is off.
+        $this->app->bind(TracerProviderInterface::class, static fn (): TracerProviderInterface => Globals::tracerProvider());
+        $this->app->bind(TextMapPropagatorInterface::class, static fn (): TextMapPropagatorInterface => Globals::propagator());
+    }
+
     public function boot(Dispatcher $events, Context $context, HttpClient $http): void
     {
+        if ($this->app->runningInConsole()) {
+            $this->commands([SnapshotOperationsCommand::class]);
+        }
+
+        // Counted by the dashboards; the exception itself is reported by the worker.
+        $events->listen(JobFailed::class, function (JobFailed $event): void {
+            $this->app->make(LoggerInterface::class)->error(self::JOB_FAILED, [
+                'queue' => $event->job->getQueue(),
+                'connection' => $event->connectionName,
+                'reason' => $event->exception->getMessage(),
+            ]);
+        });
+
         // A job inherits who and what caused it, not the unit of work it was in.
         $context->dehydrating(static function (Context $dispatched): void {
             $dispatched->forget(LogContext::NOT_INHERITED);

@@ -22,6 +22,7 @@ use Carbon\CarbonImmutable;
  * @property CarbonImmutable|null $dead_at
  * @property int $attempts
  * @property string|null $last_error
+ * @property array<string, string>|null $context what caused the event (Causation)
  */
 final class OutboxMessage extends Model
 {
@@ -44,6 +45,7 @@ final class OutboxMessage extends Model
             'published_at' => 'immutable_datetime',
             'dead_at' => 'immutable_datetime',
             'attempts' => 'integer',
+            'context' => 'array',
         ];
     }
 }

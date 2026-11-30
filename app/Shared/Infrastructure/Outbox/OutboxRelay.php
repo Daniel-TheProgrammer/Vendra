@@ -6,6 +6,7 @@ namespace App\Shared\Infrastructure\Outbox;
 
 use App\Shared\Application\Clock\Clock;
 use App\Shared\Domain\Event\DomainEvent;
+use App\Shared\Infrastructure\Observability\Causation;
 use App\Shared\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Config\Repository as Config;
@@ -44,6 +45,7 @@ final class OutboxRelay
         private readonly Config $config,
         private readonly Container $container,
         private readonly LoggerInterface $logger,
+        private readonly Causation $causation,
     ) {}
 
     /**
@@ -57,9 +59,9 @@ final class OutboxRelay
         $limit ??= $this->config->integer('outbox.batch_size', 100);
 
         return $connection->transaction(function () use ($connection, $limit): int {
-            /** @var list<object{id: string, tenant_id: string, event_type: string, payload: string, occurred_at: string, attempts: int}> $due */
+            /** @var list<object{id: string, tenant_id: string, event_type: string, payload: string, occurred_at: string, attempts: int, context: string|null}> $due */
             $due = $connection->select(
-                'SELECT id, tenant_id, event_type, payload, occurred_at, attempts FROM outbox_messages
+                'SELECT id, tenant_id, event_type, payload, occurred_at, attempts, context FROM outbox_messages
                  WHERE published_at IS NULL AND dead_at IS NULL AND available_at <= ?
                  ORDER BY id LIMIT ? FOR UPDATE SKIP LOCKED',
                 [$this->now(), $limit],
@@ -69,7 +71,7 @@ final class OutboxRelay
 
             foreach ($due as $message) {
                 try {
-                    $connection->transaction(function () use ($connection, $message): void {
+                    $this->causation->resume($this->cause($message->context), 'outbox.publish '.$message->event_type, fn () => $connection->transaction(function () use ($connection, $message): void {
                         $event = $this->rebuild($message->tenant_id, $message->event_type, $message->occurred_at, $message->payload);
                         $envelope = new EventPublished($message->id, $message->tenant_id, $message->event_type, $event->payload(), $event->occurredAt());
 
@@ -78,7 +80,7 @@ final class OutboxRelay
                             $this->events()->dispatch($envelope);
                         });
                         $connection->update('UPDATE outbox_messages SET published_at = ?, last_error = NULL WHERE id = ?', [$this->now(), $message->id]);
-                    });
+                    }));
                     $published++;
                 } catch (Throwable $failure) {
                     $this->failed($connection, $message->id, $message->event_type, $message->attempts + 1, $failure);
@@ -154,6 +156,16 @@ final class OutboxRelay
         }
 
         $this->logger->warning('An event\'s listeners failed; it will be retried.', $context);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function cause(?string $context): array
+    {
+        $decoded = $context === null ? [] : json_decode($context, true);
+
+        return is_array($decoded) ? array_filter($decoded, is_string(...)) : [];
     }
 
     private function connection(): Connection

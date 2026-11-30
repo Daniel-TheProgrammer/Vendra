@@ -14,7 +14,7 @@ permissions:
 
 env:
   PHP_VERSION: "8.3"
-  PHP_EXTENSIONS: bcmath, intl, pcntl, pdo_pgsql, redis, zip
+  PHP_EXTENSIONS: bcmath, intl, opentelemetry, pcntl, pdo_pgsql, redis, zip
 
 jobs:
   lint:

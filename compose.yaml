@@ -15,6 +15,15 @@ x-app: &app
     REDIS_HOST: redis
     MAIL_HOST: mailpit
     MEILISEARCH_HOST: http://meilisearch:7700
+    # Tracing (docs/observability.md). Inert while OTEL_SDK_DISABLED=true.
+    OTEL_PHP_AUTOLOAD_ENABLED: "true"
+    OTEL_TRACES_EXPORTER: otlp
+    OTEL_METRICS_EXPORTER: none
+    OTEL_LOGS_EXPORTER: none
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    OTEL_EXPORTER_OTLP_PROTOCOL: http/json
+    OTEL_EXPORTER_OTLP_TIMEOUT: "2000"
+    OTEL_PROPAGATORS: tracecontext,baggage
   depends_on:
     postgres:
       condition: service_healthy
@@ -26,6 +35,8 @@ x-app: &app
     options:
       max-size: "10m"
       max-file: "3"
+      # Written into every log line, so the collector knows whose it is.
+      labels: "com.docker.compose.project,com.docker.compose.service"
 
 services:
   app:
@@ -126,7 +137,80 @@ services:
       MP_SMTP_AUTH_ALLOW_INSECURE: 1
     restart: unless-stopped
 
+  # --- Observability (docs/observability.md) --------------------------------
+  # Opt-in: docker compose --profile observability up -d
+  # The app only needs OTEL_SDK_DISABLED=false to send traces; logs are read
+  # from the containers' output either way.
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.115.1
+    profiles: ["observability"]
+    command: ["--config=/etc/otelcol/config.yaml"]
+    # Docker's log files are root's.
+    user: "0:0"
+    environment:
+      DEPLOYMENT_ENVIRONMENT: ${APP_ENV:-production}
+    volumes:
+      - ./docker/observability/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    depends_on:
+      - tempo
+      - loki
+    restart: unless-stopped
+
+  # The image runs as an unprivileged user that cannot write a fresh volume.
+  tempo-init:
+    image: grafana/tempo:2.6.1
+    profiles: ["observability"]
+    user: root
+    entrypoint: ["chown", "10001:10001", "/var/tempo"]
+    volumes:
+      - tempo-data:/var/tempo
+
+  tempo:
+    image: grafana/tempo:2.6.1
+    profiles: ["observability"]
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./docker/observability/tempo.yaml:/etc/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    depends_on:
+      tempo-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  loki:
+    image: grafana/loki:3.3.2
+    profiles: ["observability"]
+    command: ["-config.file=/etc/loki/config.yaml"]
+    volumes:
+      - ./docker/observability/loki.yaml:/etc/loki/config.yaml:ro
+      - loki-data:/loki
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    profiles: ["observability"]
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD must be set in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/vendra-overview.json
+    volumes:
+      - ./docker/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - loki
+      - tempo
+    restart: unless-stopped
+
 volumes:
   postgres-data:
   redis-data:
   meilisearch-data:
+  tempo-data:
+  loki-data:
+  grafana-data:

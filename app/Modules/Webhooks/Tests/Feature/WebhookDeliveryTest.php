@@ -7,6 +7,7 @@ namespace App\Modules\Webhooks\Tests\Feature;
 use App\Modules\Identity\Domain\MembershipRole;
 use App\Modules\Identity\Infrastructure\Models\User;
 use App\Modules\Tenancy\Infrastructure\Models\Tenant;
+use App\Modules\Webhooks\Application\Delivery\AttemptDelivery;
 use App\Modules\Webhooks\Application\Security\HostResolver;
 use App\Modules\Webhooks\Application\Services\WebhookSignature;
 use App\Modules\Webhooks\Infrastructure\Models\WebhookDelivery;
@@ -24,6 +25,7 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
+use Tests\Support\CapturesLogRecords;
 use Tests\Support\FixedHostResolver;
 use Tests\TestCase;
 
@@ -36,6 +38,7 @@ use Tests\TestCase;
 #[Group('database')]
 final class WebhookDeliveryTest extends TestCase
 {
+    use CapturesLogRecords;
     use RefreshDatabase;
 
     private const RECEIVER = 'https://hooks.example.com/vendra';
@@ -223,6 +226,30 @@ final class WebhookDeliveryTest extends TestCase
             ->assertJsonPath('data.body.type', 'catalog.product_created')
             ->assertJsonPath('data.event_id', $dead->event_id);
         Http::assertSent(static fn (Request $request): bool => $request->header('Webhook-Id') === [$dead->event_id]);
+    }
+
+    #[Test]
+    public function every_attempt_is_logged_for_the_dashboards(): void
+    {
+        $this->captureLogRecords();
+        config(['webhooks.retry_schedule' => [60]]);
+        $this->receiverAnswers(500);
+        $this->raiseEvent();
+        $this->travel(60)->seconds();
+        $this->runArtisan('webhooks:deliver-due')->assertSuccessful();
+
+        $delivery = $this->delivery();
+        $attempts = $this->logged(AttemptDelivery::ATTEMPTED);
+
+        self::assertSame([['failed', 1, 500], ['dead', 2, 500]], array_map(
+            static fn (array $attempt): array => [$attempt['status'], $attempt['attempt'], $attempt['response_code']],
+            $attempts,
+        ));
+        self::assertSame(
+            [$delivery->id, $this->subscription, 'catalog.product_created'],
+            [$attempts[1]['delivery_id'], $attempts[1]['subscription_id'], $attempts[1]['event_type']],
+        );
+        self::assertIsInt($attempts[1]['response_ms']);
     }
 
     #[Test]
