@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+#
+# bin/status: what runs where, and the last releases.
+
+source "$(dirname "$0")/lib.sh"
+
+echo "live colour:   $(release_value LIVE_COLOUR)"
+echo "live tag:      $(release_value CURRENT_TAG)"
+echo "previous tag:  $(release_value PREVIOUS_TAG)"
+echo "workers tag:   $(release_value WORKERS_TAG)"
+echo "upstream:      $(cat "$STATE/caddy/upstream" 2> /dev/null || echo none)"
+echo
+compose --profile blue --profile green ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'
+echo
+tail -n 10 "$LOG"
