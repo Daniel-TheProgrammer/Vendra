@@ -200,6 +200,54 @@ final class LedgerPostingTest extends TestCase
     }
 
     #[Test]
+    public function the_balance_check_holds_when_the_transaction_commits_outside_the_tenant(): void
+    {
+        // The outbox relay posts each tenant's entries inside one transaction
+        // that commits after it has left every tenant: the deferred check
+        // runs with no tenant set and must still see the entry's lines.
+        $tenantId = $this->context->id();
+        $this->context->clear();
+
+        DB::transaction(function () use ($tenantId): void {
+            $this->context->runAs($tenantId, fn (): JournalEntryRecord => $this->postSale('order:4:placed'));
+
+            DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
+        });
+
+        $this->context->set($tenantId);
+        self::assertSame(1, JournalEntryRecord::query()->count());
+
+        // Still a check: the unbalanced case fails the same way out of tenant.
+        $this->context->clear();
+
+        try {
+            DB::transaction(function () use ($tenantId): void {
+                // IMMEDIATE above lasts for the test's whole transaction.
+                DB::statement('SET CONSTRAINTS ALL DEFERRED');
+
+                $this->context->runAs($tenantId, function () use ($tenantId): void {
+                    $entryId = (string) Str::uuid7();
+                    DB::table('journal_entries')->insert([
+                        'id' => $entryId, 'tenant_id' => $tenantId, 'currency' => 'USD', 'description' => 'Raw insert',
+                        'idempotency_key' => 'raw-out-of-tenant', 'kind' => 'system', 'posted_at' => now(), 'created_at' => now(),
+                    ]);
+                    DB::table('journal_lines')->insert([
+                        'id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'entry_id' => $entryId, 'position' => 1,
+                        'account_id' => $this->receivable->id, 'currency' => 'USD', 'debit' => 500, 'credit' => 0,
+                    ]);
+                });
+
+                DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
+            });
+            self::fail('An unbalanced entry must not survive the balance check.');
+        } catch (QueryException $exception) {
+            self::assertStringContainsString('does not balance: 500 debit vs 0 credit over 1 line(s)', $exception->getMessage());
+        } finally {
+            $this->context->set($tenantId);
+        }
+    }
+
+    #[Test]
     public function the_database_refuses_malformed_lines_and_any_change_to_history(): void
     {
         $entry = $this->postSale('order:3:placed');

@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+#
+# bin/deploy <tag> [--skip-migrations] [--migration-dry-run]
+#
+# Blue/green deploy of one image tag (docs/deployment.md):
+#
+#   1. pull the tag's images
+#   2. (--migration-dry-run) rehearse the migrations on a copy of the database
+#   3. run the migrations: they are expand-only (ADR 0014), so the live
+#      colour keeps working against the new schema
+#   4. start the idle colour on the new tag and wait for its /health
+#   5. switch Caddy to it and check /health through the edge;
+#      on failure switch back: the old colour never stopped
+#   6. roll the workers: Horizon finishes its jobs, then restarts on the tag
+#   7. drain and stop the old colour
+#
+# A failure before step 5 leaves the live colour serving and untouched.
+
+source "$(dirname "$0")/lib.sh"
+
+usage() {
+    echo "usage: bin/deploy <tag> [--skip-migrations] [--migration-dry-run]" >&2
+    exit 2
+}
+
+tag="${1:-}"
+[[ -n "$tag" && "$tag" != -* ]] || usage
+shift
+
+migrate=true
+dry_run=false
+for option in "$@"; do
+    case "$option" in
+        --skip-migrations) migrate=false ;;
+        --migration-dry-run) dry_run=true ;;
+        *) usage ;;
+    esac
+done
+
+hold_lock
+
+started="$(date +%s)"
+image="$(env_value DEPLOY_IMAGE)"
+[[ -n "$image" ]] || die "DEPLOY_IMAGE is not set in .env"
+
+live="$(release_value LIVE_COLOUR)"
+live="${live:-none}"
+next="$(other_colour "$live")"
+live_tag="$(release_value CURRENT_TAG)"
+upstream="$STATE/caddy/upstream"
+
+trap 'record "deploy $tag $next FAILED"; log "deploy of $tag failed; ${live} still serves ${live_tag:-nothing}"' ERR
+
+log "deploying $tag to $next (live: $live ${live_tag:-})"
+
+# --- 1. images -----------------------------------------------------------------
+
+release_set "${next^^}_TAG" "$tag"
+compose --profile "$next" pull --quiet "app-$next" "web-$next"
+
+# The stateful services: started on a fresh host, left alone otherwise.
+compose up -d --no-recreate --wait --wait-timeout 180 postgres redis meilisearch
+
+# --- 2 and 3. migrations ---------------------------------------------------------
+
+# A migration that waits on a lock fails fast instead of queueing every query
+# behind it (ADR 0014).
+migration_env=(-e "PGOPTIONS=-c lock_timeout=5s")
+
+if [[ "$dry_run" == true ]]; then
+    "$ROOT/bin/migration-dry-run" "$tag" "$next"
+fi
+
+if [[ "$migrate" == true ]]; then
+    log "migrating"
+    compose --profile "$next" run --rm --no-deps -T "${migration_env[@]}" "app-$next" php artisan migrate --force --no-interaction
+fi
+
+# --- 4. the new colour -----------------------------------------------------------
+
+compose --profile "$next" up -d --no-deps --force-recreate --wait --wait-timeout 180 "app-$next"
+compose --profile "$next" up -d --no-deps --force-recreate "web-$next"
+
+if ! wait_for 120 "web-$next /health" compose exec -T "web-$next" curl -fsS http://127.0.0.1/health; then
+    compose exec -T "web-$next" curl -sS http://127.0.0.1/health >&2 || true
+    compose --profile "$next" rm -sf "web-$next" "app-$next"
+    die "$tag is not healthy; nothing was switched"
+fi
+
+# --- 5. the switch ---------------------------------------------------------------
+
+previous_upstream="$(cat "$upstream" 2> /dev/null || true)"
+
+switch_to() {
+    printf '%s\n' "$1" > "$upstream.tmp"
+    mv "$upstream.tmp" "$upstream"
+
+    if [[ -n "$(compose ps -q --status running caddy)" ]]; then
+        compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+    else
+        compose up -d --no-deps caddy
+    fi
+}
+
+edge_healthy() {
+    local domain insecure=()
+    domain="$(env_value APP_DOMAIN)"
+    [[ "$(env_value DEPLOY_EDGE_INSECURE)" == "true" ]] && insecure=(-k)
+
+    curl -fsS --max-time 5 "${insecure[@]}" --resolve "$domain:443:127.0.0.1" "https://$domain/health"
+}
+
+switch_to "reverse_proxy web-$next:80"
+
+if ! wait_for 90 "edge /health on $next" edge_healthy; then
+    log "the edge does not reach $next: switching back"
+    if [[ -n "$previous_upstream" ]]; then
+        switch_to "$previous_upstream"
+    fi
+    compose --profile "$next" rm -sf "web-$next" "app-$next"
+    die "$tag failed behind the edge; switched back to $live"
+fi
+
+release_set LIVE_COLOUR "$next"
+release_set CURRENT_TAG "$tag"
+if [[ -n "$live_tag" && "$live_tag" != "$tag" ]]; then
+    release_set PREVIOUS_TAG "$live_tag"
+fi
+
+# --- 6. workers ------------------------------------------------------------------
+
+if [[ -n "$(compose ps -q --status running worker)" ]]; then
+    log "asking Horizon to finish its jobs"
+    compose exec -T worker php artisan horizon:terminate --wait || log "horizon:terminate failed; the restart will stop it"
+fi
+
+release_set WORKERS_TAG "$tag"
+compose up -d --no-deps --force-recreate worker scheduler outbox-relay
+
+# --- 7. drain the old colour -------------------------------------------------------
+
+if [[ "$live" != none ]]; then
+    # Caddy finishes requests already sent to the old colour; give them time.
+    drain="$(env_value DEPLOY_DRAIN_SECONDS)"
+    sleep "${drain:-15}"
+    compose --profile "$live" stop -t 60 "web-$live" "app-$live"
+    compose --profile "$live" rm -f "web-$live" "app-$live"
+fi
+
+# Keep the images of the live and previous tags; the rest can go.
+keep="$(release_value CURRENT_TAG) $(release_value PREVIOUS_TAG)"
+docker image ls --format '{{.Repository}}:{{.Tag}}' "$image" "$image-web" | while read -r reference; do
+    [[ " $keep " == *" ${reference##*:} "* ]] || docker image rm "$reference" > /dev/null 2>&1 || true
+done
+
+trap - ERR
+record "deploy $tag $next ok $(( $(date +%s) - started ))s"
+log "$tag is live on $next ($(( $(date +%s) - started ))s)"
