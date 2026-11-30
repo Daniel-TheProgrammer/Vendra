@@ -17,6 +17,7 @@ use App\Shared\Application\Transaction\TransactionRunner;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Support\Facades\DB;
+use Psr\Log\LoggerInterface;
 
 /**
  * One attempt at a delivery, in the current tenant.
@@ -38,6 +39,8 @@ final readonly class AttemptDelivery
     /** Extra seconds the lease outlives the request timeout. */
     private const LEASE_MARGIN = 30;
 
+    public const ATTEMPTED = 'webhook.delivery';
+
     public function __construct(
         private TransactionRunner $transaction,
         private DestinationGuard $guard,
@@ -45,6 +48,7 @@ final readonly class AttemptDelivery
         private SubscriptionAlerts $alerts,
         private Clock $clock,
         private Config $config,
+        private LoggerInterface $logger,
     ) {}
 
     public function __invoke(string $deliveryId): ?WebhookDelivery
@@ -79,7 +83,21 @@ final readonly class AttemptDelivery
             $result = new TransportResult(null, 0, error: 'Blocked: '.$unsafe->getMessage());
         }
 
-        return $this->record($deliveryId, $result);
+        $delivery = $this->record($deliveryId, $result);
+
+        // One line per attempt: the success rate and dead-letter growth on
+        // the dashboards are counted from these.
+        $this->logger->info(self::ATTEMPTED, [
+            'delivery_id' => $delivery->id,
+            'subscription_id' => $delivery->subscription_id,
+            'event_type' => $delivery->event_type,
+            'status' => $delivery->status->value,
+            'attempt' => $delivery->attempts,
+            'response_code' => $delivery->response_code,
+            'response_ms' => $delivery->response_ms,
+        ]);
+
+        return $delivery;
     }
 
     private function claim(string $deliveryId, CarbonImmutable $now, int $timeout): bool

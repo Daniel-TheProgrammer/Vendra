@@ -46,6 +46,8 @@ final readonly class ResolveTenant
 
         $this->context->set($tenant->id);
         $request->attributes->set(self::ATTRIBUTE, $tenant);
+        // The context is cleared before the access log line is written.
+        $request->attributes->set(TenantContext::KEY, $tenant->id);
 
         try {
             return $next($request);

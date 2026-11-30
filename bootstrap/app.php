@@ -16,6 +16,7 @@ use App\Shared\Infrastructure\Http\Middleware\SecurityHeaders;
 use App\Shared\Infrastructure\Http\Middleware\ThrottleAnonymousClients;
 use App\Shared\Infrastructure\Http\Problem\ProblemRenderer;
 use App\Shared\Infrastructure\Http\Versioning\AnnounceDeprecation;
+use App\Shared\Infrastructure\Logging\LogRequest;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -38,6 +39,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // still get a correlation id and a JSON problem response.
         $middleware->prepend([
             AssignRequestId::class,
+            LogRequest::class,
             SecurityHeaders::class,
             ForceJsonResponse::class,
         ]);

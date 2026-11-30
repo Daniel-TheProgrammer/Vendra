@@ -37,6 +37,7 @@ RUN set -eux; \
         bcmath \
         intl \
         opcache \
+        opentelemetry \
         pcntl \
         pdo_pgsql \
         redis \

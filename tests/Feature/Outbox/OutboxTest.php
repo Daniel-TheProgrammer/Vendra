@@ -33,6 +33,7 @@ use App\Shared\Infrastructure\Outbox\OutboxRelay;
 use App\Shared\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Attributes\Group;
@@ -118,6 +119,27 @@ final class OutboxTest extends TestCase
         self::assertSame([['first', $this->tenant->id], ['second', $this->tenant->id]], $seen);
         self::assertSame(0, OutboxMessage::query()->whereNull('published_at')->count());
         self::assertNull($this->app->make(TenantContext::class)->idOrNull(), 'the tenant is only set while publishing');
+    }
+
+    #[Test]
+    public function listeners_run_with_the_request_id_and_principal_of_what_recorded_the_event(): void
+    {
+        $seen = [];
+        Event::listen(TenantCreated::class, static function () use (&$seen): void {
+            $seen[] = Context::only(['request_id', 'user_id']);
+        });
+
+        Context::add(['request_id' => 'req-that-caused-it', 'user_id' => 'user-1']);
+        $this->record($this->event('with-a-cause'));
+        // The relay is another process: it starts with nothing.
+        Context::flush();
+        $this->record($this->event('without'));
+
+        // jsonb does not keep key order.
+        self::assertEquals(['request_id' => 'req-that-caused-it', 'user_id' => 'user-1'], OutboxMessage::query()->orderBy('id')->firstOrFail()->context);
+        self::assertSame(2, $this->relay()->drain());
+        self::assertEquals([['request_id' => 'req-that-caused-it', 'user_id' => 'user-1'], []], $seen);
+        self::assertSame([], Context::only(['request_id', 'user_id']), 'the cause is only set while publishing');
     }
 
     #[Test]

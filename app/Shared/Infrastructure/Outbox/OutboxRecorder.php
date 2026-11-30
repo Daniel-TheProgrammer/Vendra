@@ -7,6 +7,7 @@ namespace App\Shared\Infrastructure\Outbox;
 use App\Shared\Application\Clock\Clock;
 use App\Shared\Application\Event\EventRecorder;
 use App\Shared\Domain\Event\DomainEvent;
+use App\Shared\Infrastructure\Observability\Causation;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Database\Connection;
@@ -30,6 +31,7 @@ final readonly class OutboxRecorder implements EventRecorder
         private Clock $clock,
         private Config $config,
         private Container $container,
+        private Causation $causation,
     ) {}
 
     public function record(DomainEvent ...$events): void
@@ -49,6 +51,10 @@ final readonly class OutboxRecorder implements EventRecorder
         }
 
         $now = $this->clock->now()->utc()->format('Y-m-d H:i:s.uP');
+        // The relay publishes in another process, maybe much later: it logs
+        // and traces as part of whatever recorded the event.
+        $cause = $this->causation->capture();
+        $context = $cause === [] ? null : json_encode($cause, JSON_THROW_ON_ERROR);
         $rows = [];
 
         foreach ($events as $event) {
@@ -63,6 +69,7 @@ final readonly class OutboxRecorder implements EventRecorder
                 'occurred_at' => $event->occurredAt()->utc()->format('Y-m-d H:i:s.uP'),
                 'recorded_at' => $now,
                 'available_at' => $now,
+                'context' => $context,
             ];
         }
 

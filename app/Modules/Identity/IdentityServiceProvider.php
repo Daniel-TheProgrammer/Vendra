@@ -10,6 +10,7 @@ use App\Modules\Identity\Http\Middleware\RequirePermission;
 use App\Modules\Identity\Infrastructure\Models\ApiKey;
 use App\Modules\Identity\Infrastructure\Models\PersonalAccessToken;
 use App\Modules\Identity\Infrastructure\Models\User;
+use App\Shared\Infrastructure\Logging\LogContext;
 use App\Shared\Infrastructure\Module\ModuleServiceProvider;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
@@ -17,9 +18,12 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Context;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\Rules\Password;
+use Laravel\Sanctum\Events\TokenAuthenticated;
 use Laravel\Sanctum\Sanctum;
 
 final class IdentityServiceProvider extends ModuleServiceProvider
@@ -54,7 +58,20 @@ final class IdentityServiceProvider extends ModuleServiceProvider
      */
     private function configureApiKeyGuard(): void
     {
-        Auth::viaRequest('api-key', fn (Request $request): ?ApiKey => $this->app->make(AuthenticateApiKey::class)($request->bearerToken()));
+        Auth::viaRequest('api-key', function (Request $request): ?ApiKey {
+            $key = $this->app->make(AuthenticateApiKey::class)($request->bearerToken());
+
+            if ($key instanceof ApiKey) {
+                Context::add(LogContext::API_KEY_ID, $key->id);
+            }
+
+            return $key;
+        });
+
+        // Who acted, on every log line of the request and of the jobs it starts.
+        Event::listen(TokenAuthenticated::class, static function (TokenAuthenticated $event): void {
+            Context::add(LogContext::USER_ID, $event->token->getAttribute('tokenable_id'));
+        });
 
         $this->app->make(Router::class)->aliasMiddleware('permission', RequirePermission::class);
     }

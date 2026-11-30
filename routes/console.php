@@ -14,6 +14,12 @@ use Illuminate\Support\Facades\Schedule;
 |
 */
 
+// The levels the dashboards and alerts read (docs/observability.md).
+Schedule::command('ops:snapshot')
+    ->everyMinute()
+    ->withoutOverlapping()
+    ->onOneServer();
+
 Schedule::command('idempotency:prune')
     ->dailyAt('03:15')
     ->withoutOverlapping()

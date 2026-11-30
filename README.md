@@ -26,7 +26,9 @@ operators rely on is described in [`docs`](docs): [API conventions](docs/api-con
 [permissions](docs/permissions.md),
 [rate limits](docs/rate-limits.md), [orders](docs/orders-state-machine.md),
 [payments](docs/payments.md), [webhooks](docs/webhooks.md),
-[search](docs/search.md) and [reporting](docs/reporting.md).
+[search](docs/search.md), [reporting](docs/reporting.md) and
+[observability](docs/observability.md) (structured logs, traces, the Grafana
+stack behind `docker compose --profile observability up -d`).
 
 ## Requirements
 

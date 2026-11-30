@@ -11,7 +11,12 @@
         "laravel/sanctum": "^4.5",
         "laravel/tinker": "^2.10.1",
         "league/flysystem-aws-s3-v3": "^3.29",
-        "meilisearch/meilisearch-php": "^1.17"
+        "meilisearch/meilisearch-php": "^1.17",
+        "open-telemetry/exporter-otlp": "^1.6",
+        "open-telemetry/opentelemetry-auto-guzzle": "^1.5",
+        "open-telemetry/opentelemetry-auto-laravel": "^1.11",
+        "open-telemetry/opentelemetry-auto-pdo": "^0.6.0",
+        "open-telemetry/sdk": "^1.18"
     },
     "require-dev": {
         "dedoc/scramble": "^0.13",
@@ -94,7 +99,8 @@
         "sort-packages": true,
         "allow-plugins": {
             "pestphp/pest-plugin": true,
-            "php-http/discovery": true
+            "php-http/discovery": true,
+            "tbachert/spi": true
         }
     },
     "minimum-stability": "stable",
