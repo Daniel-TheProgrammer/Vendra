@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Modules\Identity\Tests\Feature;
 
 use App\Modules\Identity\Infrastructure\Models\User;
+use App\Modules\Identity\Infrastructure\Notifications\VerifyEmailAddress;
 use App\Modules\Tenancy\Infrastructure\Models\Tenant;
-use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\URL;
@@ -57,6 +57,6 @@ final class EmailVerificationTest extends TestCase
 
         $this->postJson('/api/v1/auth/email/verification-notification')->assertAccepted();
 
-        Notification::assertSentTo($user, VerifyEmail::class);
+        Notification::assertSentTo($user, VerifyEmailAddress::class);
     }
 }
