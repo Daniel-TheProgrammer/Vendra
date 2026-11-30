@@ -155,6 +155,9 @@ tenant or all: [runbook](runbooks/restore-tenant.md).
 3. **Run** *CD staging → Run workflow* (or push a tag for production). The
    first deploy creates the databases, runs every migration and requests the
    certificate.
+4. **Switch on automatic staging deploys**: set the repository variable
+   `STAGING_DEPLOYS` to `enabled`. From then on every green `develop` is
+   deployed; before it, `cd-staging` only runs by hand.
 
 ## Looking at a server
 

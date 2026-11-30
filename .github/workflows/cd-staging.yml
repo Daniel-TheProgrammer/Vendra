@@ -6,6 +6,11 @@
 #
 # By hand (Actions → CD staging → Run workflow): redeploy a tag, or prove the
 # switch is zero-downtime by deploying while a load generator runs.
+#
+# Automatic deploys start once the repository variable STAGING_DEPLOYS is
+# "enabled" (Settings → Secrets and variables → Actions → Variables), after
+# the staging server and environment exist (docs/deployment.md). Until then
+# a green develop is not followed by a deploy that can only fail.
 
 name: CD staging
 
@@ -30,7 +35,11 @@ permissions:
 jobs:
   resolve:
     name: Resolve the release
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (vars.STAGING_DEPLOYS == 'enabled'
+          && github.event.workflow_run.conclusion == 'success'
+          && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.release.outputs.sha }}
