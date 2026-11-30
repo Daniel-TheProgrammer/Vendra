@@ -49,14 +49,18 @@ next="$(other_colour "$live")"
 live_tag="$(release_value CURRENT_TAG)"
 upstream="$STATE/caddy/upstream"
 
-trap 'record "deploy $tag $next FAILED"; log "deploy of $tag failed; ${live} still serves ${live_tag:-nothing}"' ERR
+trap 'record "deploy $tag $next FAILED"; log "deploy of $tag failed; live: $live ${live_tag:-(nothing deployed yet)}"' ERR
 
 log "deploying $tag to $next (live: $live ${live_tag:-})"
 
 # --- 1. images -----------------------------------------------------------------
 
 release_set "${next^^}_TAG" "$tag"
-compose --profile "$next" pull --quiet "app-$next" "web-$next"
+
+# DEPLOY_PULL=false only where images are loaded by hand (a rehearsal).
+if [[ "$(env_value DEPLOY_PULL)" != false ]]; then
+    compose --profile "$next" pull --quiet "app-$next" "web-$next"
+fi
 
 # The stateful services: started on a fresh host, left alone otherwise.
 compose up -d --no-recreate --wait --wait-timeout 180 postgres redis meilisearch
@@ -76,6 +80,10 @@ if [[ "$migrate" == true ]]; then
     compose --profile "$next" run --rm --no-deps -T "${migration_env[@]}" "app-$next" php artisan migrate --force --no-interaction
 fi
 
+# Versioned and idempotent (ADR 0011); refuses settings that changed without
+# a new version, which stops the deploy before anything is switched.
+compose --profile "$next" run --rm --no-deps -T "app-$next" php artisan search:configure --no-interaction
+
 # --- 4. the new colour -----------------------------------------------------------
 
 compose --profile "$next" up -d --no-deps --force-recreate --wait --wait-timeout 180 "app-$next"
@@ -88,6 +96,14 @@ if ! wait_for 120 "web-$next /health" compose exec -T "web-$next" curl -fsS http
 fi
 
 # --- 5. the switch ---------------------------------------------------------------
+
+# Staging's webhook receiver for the smoke tests: any POST gets a 200.
+sink="$(env_value WEBHOOK_SINK_DOMAIN)"
+if [[ -n "$sink" ]]; then
+    printf '%s {\n\trespond "ok" 200\n}\n' "$sink" > "$STATE/caddy/sites/webhook-sink.caddy"
+else
+    rm -f "$STATE/caddy/sites/webhook-sink.caddy"
+fi
 
 previous_upstream="$(cat "$upstream" 2> /dev/null || true)"
 
@@ -149,8 +165,10 @@ fi
 
 # Keep the images of the live and previous tags; the rest can go.
 keep="$(release_value CURRENT_TAG) $(release_value PREVIOUS_TAG)"
-docker image ls --format '{{.Repository}}:{{.Tag}}' "$image" "$image-web" | while read -r reference; do
-    [[ " $keep " == *" ${reference##*:} "* ]] || docker image rm "$reference" > /dev/null 2>&1 || true
+for repository in "$image" "$image-web"; do
+    docker image ls --format '{{.Repository}}:{{.Tag}}' "$repository" | while read -r reference; do
+        [[ " $keep " == *" ${reference##*:} "* ]] || docker image rm "$reference" > /dev/null 2>&1 || true
+    done
 done
 
 trap - ERR

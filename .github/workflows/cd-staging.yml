@@ -1,0 +1,137 @@
+# develop → staging, without a human (docs/deployment.md).
+#
+# Runs when CI has passed on a push to develop: CI has then built and pushed
+# the images, tagged develop-<sha>. Deploys them blue/green, runs the smoke
+# collection against staging, and reports on the commit as "staging".
+#
+# By hand (Actions → CD staging → Run workflow): redeploy a tag, or prove the
+# switch is zero-downtime by deploying while a load generator runs.
+
+name: CD staging
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [develop]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Image tag (default develop-<sha of the chosen branch>)
+        required: false
+      verify-zero-downtime:
+        description: Deploy while k6 sends traffic; fail on any failed request
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: Resolve the release
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.release.outputs.sha }}
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - id: release
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG:-develop-${SHA::7}}" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: resolve
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: staging
+      tag: ${{ needs.resolve.outputs.tag }}
+      ref: ${{ needs.resolve.outputs.sha }}
+    secrets: inherit
+    permissions:
+      contents: read
+      packages: read
+
+  smoke:
+    name: Smoke tests
+    needs: [resolve, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Newman
+        env:
+          BASE_URL: https://${{ vars.APP_DOMAIN }}
+          SINK: ${{ vars.WEBHOOK_SINK_DOMAIN }}
+        run: |
+          [[ -n "$SINK" ]] || { echo "::error::Set WEBHOOK_SINK_DOMAIN on the staging environment"; exit 1; }
+          npx --yes newman@6.2.1 run tests/smoke/vendra.postman_collection.json \
+            --env-var "baseUrl=$BASE_URL" \
+            --env-var "sinkUrl=https://$SINK/vendra" \
+            --timeout-request 30000 \
+            --reporters cli,junit --reporter-junit-export smoke.xml
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-results
+          path: smoke.xml
+
+  zero-downtime:
+    name: Zero-downtime check
+    needs: [resolve, smoke]
+    if: inputs.verify-zero-downtime
+    uses: ./.github/workflows/zero-downtime.yml
+    with:
+      environment: staging
+      tag: ${{ needs.resolve.outputs.tag }}
+      ref: ${{ needs.resolve.outputs.sha }}
+    secrets: inherit
+    permissions:
+      contents: read
+      packages: read
+
+  report:
+    name: Report on the commit
+    needs: [resolve, deploy, smoke]
+    if: always() && needs.resolve.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
+      - uses: actions/github-script@v7
+        env:
+          SHA: ${{ needs.resolve.outputs.sha }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          DEPLOY: ${{ needs.deploy.result }}
+          SMOKE: ${{ needs.smoke.result }}
+        with:
+          script: |
+            const { SHA, TAG, DEPLOY, SMOKE } = process.env;
+            const ok = DEPLOY === 'success' && SMOKE === 'success';
+            const description = ok
+              ? `${TAG} is live on staging; smoke tests passed`
+              : DEPLOY !== 'success'
+                ? `Deploying ${TAG} failed (${DEPLOY}); staging still runs the previous release`
+                : `${TAG} is live on staging; smoke tests ${SMOKE}`;
+            await github.rest.repos.createCommitStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              sha: SHA,
+              state: ok ? 'success' : 'failure',
+              context: 'staging',
+              description: description.slice(0, 140),
+              target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+            });

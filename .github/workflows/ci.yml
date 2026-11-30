@@ -3,6 +3,8 @@ name: CI
 on:
   push:
     branches: [main, develop]
+    # A release tag builds the image the production deploy pulls (cd-production.yml).
+    tags: ["v*"]
   pull_request:
 
 concurrency:
@@ -241,6 +243,9 @@ jobs:
           echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
           echo "patch-date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
 
+      # Two images, tagged alike: the application (php-fpm, workers) and the
+      # web server with the public assets. A deploy pulls both by one tag:
+      # develop-<sha> for staging, the version for production.
       - name: Image metadata
         id: meta
         uses: docker/metadata-action@v5
@@ -249,7 +254,18 @@ jobs:
           tags: |
             type=ref,event=branch
             type=ref,event=pr
-            type=sha,prefix={{branch}}-
+            type=sha,prefix={{branch}}-,enable=${{ startsWith(github.ref, 'refs/heads/') }}
+            type=semver,pattern={{version}}
+
+      - name: Web image metadata
+        id: meta-web
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.image.outputs.name }}-web
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=sha,prefix={{branch}}-,enable=${{ startsWith(github.ref, 'refs/heads/') }}
             type=semver,pattern={{version}}
 
       - name: Build (prod target)
@@ -294,4 +310,18 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+
+      - name: Push web image
+        if: github.event_name == 'push'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/app/Dockerfile
+          target: web
+          pull: true
+          build-args: OS_PATCH_DATE=${{ steps.image.outputs.patch-date }}
+          push: true
+          tags: ${{ steps.meta-web.outputs.tags }}
+          labels: ${{ steps.meta-web.outputs.labels }}
           cache-from: type=gha

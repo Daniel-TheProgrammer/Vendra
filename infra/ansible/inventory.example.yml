@@ -1,0 +1,16 @@
+# Copy to inventory.yml (gitignored) and fill in the hosts. One small VPS per
+# environment: 2 vCPU, 4 GB RAM, 40 GB disk is enough for both.
+
+all:
+  children:
+    staging:
+      hosts:
+        staging-1:
+          ansible_host: 203.0.113.10
+    production:
+      hosts:
+        production-1:
+          ansible_host: 203.0.113.20
+          # A kernel update reboots staging at night without asking; on
+          # production a person picks the moment (docs/deployment.md).
+          unattended_reboot: false

@@ -1,0 +1,187 @@
+# One deploy of one image tag to one environment (docs/deployment.md).
+# Called by cd-staging.yml and cd-production.yml; never run on its own.
+#
+# The environment's GitHub Environment holds what the server needs:
+#   variables  DEPLOY_HOST, DEPLOY_USER, DEPLOY_PORT, APP_DOMAIN, ACME_EMAIL, ...
+#   secrets    DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS, APP_KEY, DB_PASSWORD, ...
+# and, for production, the required reviewers who approve the deploy.
+
+name: Deploy
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+      tag:
+        description: Image tag to deploy (develop-<sha>, 1.0.0, ...)
+        type: string
+        required: true
+      ref:
+        description: Commit whose deploy kit (deploy/) to upload
+        type: string
+        required: true
+      migration-dry-run:
+        type: boolean
+        default: false
+      rollback:
+        description: Put the previous release back instead (tag is ignored)
+        type: boolean
+        default: false
+    outputs:
+      url:
+        value: ${{ jobs.deploy.outputs.url }}
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.tag }} to ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment:
+      name: ${{ inputs.environment }}
+      url: https://${{ vars.APP_DOMAIN }}
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    outputs:
+      url: https://${{ vars.APP_DOMAIN }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Check the environment is complete
+        env:
+          APP_KEY: ${{ secrets.APP_KEY }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_ADMIN_PASSWORD: ${{ secrets.DB_ADMIN_PASSWORD }}
+          REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
+          MEILISEARCH_KEY: ${{ secrets.MEILISEARCH_KEY }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          APP_DOMAIN: ${{ vars.APP_DOMAIN }}
+          ACME_EMAIL: ${{ vars.ACME_EMAIL }}
+        run: |
+          missing=()
+          for name in APP_KEY DB_PASSWORD DB_ADMIN_PASSWORD REDIS_PASSWORD MEILISEARCH_KEY DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS DEPLOY_HOST APP_DOMAIN ACME_EMAIL; do
+            [[ -n "${!name}" ]] || missing+=("$name")
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error::The ${{ inputs.environment }} environment lacks: ${missing[*]} (docs/deployment.md)"
+            exit 1
+          fi
+
+      - name: SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER || 'deploy' }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host target
+            HostName $DEPLOY_HOST
+            User $DEPLOY_USER
+            Port $DEPLOY_PORT
+            IdentityFile ~/.ssh/deploy
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            ServerAliveInterval 30
+          EOF
+
+      - name: Upload the deploy kit
+        run: |
+          kit="$(mktemp -d)"
+          cp -R deploy/. "$kit/"
+          rm "$kit/env.template"
+          cp -R docker/postgres/init "$kit/postgres-init"
+          cp -R docker/observability "$kit/observability"
+          tar -C "$kit" -czf - . | ssh target 'mkdir -p /srv/vendra && tar -xzf - -C /srv/vendra && chmod +x /srv/vendra/bin/*'
+
+      - name: Render .env
+        env:
+          APP_ENV: ${{ inputs.environment }}
+          DEPLOY_IMAGE: ghcr.io/${{ github.repository }}
+          APP_DOMAIN: ${{ vars.APP_DOMAIN }}
+          ACME_EMAIL: ${{ vars.ACME_EMAIL }}
+          FRONTEND_URL: ${{ vars.FRONTEND_URL }}
+          WEBHOOK_SINK_DOMAIN: ${{ vars.WEBHOOK_SINK_DOMAIN }}
+          CORS_ALLOWED_ORIGINS: ${{ vars.CORS_ALLOWED_ORIGINS }}
+          OTEL_SDK_DISABLED: ${{ vars.OTEL_SDK_DISABLED || 'true' }}
+          OTEL_TRACES_SAMPLER_ARG: ${{ vars.OTEL_TRACES_SAMPLER_ARG || '0.1' }}
+          FEATURE_API_V2: ${{ vars.FEATURE_API_V2 || 'true' }}
+          PAYMENTS_GATEWAY: ${{ vars.PAYMENTS_GATEWAY || 'fake' }}
+          PAYMENTS_TEST_HELPERS: ${{ vars.PAYMENTS_TEST_HELPERS || 'false' }}
+          MEILISEARCH_SEARCH_KEY_UID: ${{ vars.MEILISEARCH_SEARCH_KEY_UID }}
+          API_DOCS_USERNAME: ${{ vars.API_DOCS_USERNAME }}
+          HORIZON_USERNAME: ${{ vars.HORIZON_USERNAME }}
+          ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
+          MAIL_SCHEME: ${{ vars.MAIL_SCHEME || 'null' }}
+          MAIL_HOST: ${{ vars.MAIL_HOST }}
+          MAIL_PORT: ${{ vars.MAIL_PORT || '587' }}
+          MAIL_USERNAME: ${{ vars.MAIL_USERNAME }}
+          MAIL_FROM_ADDRESS: ${{ vars.MAIL_FROM_ADDRESS }}
+          AWS_ACCESS_KEY_ID: ${{ vars.AWS_ACCESS_KEY_ID }}
+          AWS_DEFAULT_REGION: ${{ vars.AWS_DEFAULT_REGION || 'auto' }}
+          AWS_BUCKET: ${{ vars.AWS_BUCKET }}
+          AWS_ENDPOINT: ${{ vars.AWS_ENDPOINT }}
+          AWS_USE_PATH_STYLE_ENDPOINT: ${{ vars.AWS_USE_PATH_STYLE_ENDPOINT || 'false' }}
+          BACKUP_BUCKET: ${{ vars.BACKUP_BUCKET }}
+          APP_KEY: ${{ secrets.APP_KEY }}
+          APP_PREVIOUS_KEYS: ${{ secrets.APP_PREVIOUS_KEYS }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_ADMIN_PASSWORD: ${{ secrets.DB_ADMIN_PASSWORD }}
+          REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
+          MEILISEARCH_KEY: ${{ secrets.MEILISEARCH_KEY }}
+          STRIPE_SECRET: ${{ secrets.STRIPE_SECRET }}
+          API_DOCS_PASSWORD: ${{ secrets.API_DOCS_PASSWORD }}
+          HORIZON_PASSWORD: ${{ secrets.HORIZON_PASSWORD }}
+          GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
+          ALERT_SLACK_WEBHOOK_URL: ${{ secrets.ALERT_SLACK_WEBHOOK_URL }}
+          MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        run: |
+          # Image references are lowercase; the repository name is not.
+          export DEPLOY_IMAGE="${DEPLOY_IMAGE,,}"
+          # Only the template's own placeholders: a "$" inside a value is left alone.
+          # shellcheck disable=SC2016 # the pattern is literal
+          names="$(grep -oE '\$\{[A-Z][A-Z0-9_]*\}' deploy/env.template | sort -u | tr -d '\n')"
+          # Straight to the server: the rendered file never touches the runner's disk.
+          envsubst "$names" < deploy/env.template \
+            | ssh target 'umask 077 && cat > /srv/vendra/.env.next && mv /srv/vendra/.env.next /srv/vendra/.env'
+
+      - name: Deploy
+        env:
+          TAG: ${{ inputs.tag }}
+          DRY_RUN: ${{ inputs.migration-dry-run }}
+          ROLLBACK: ${{ inputs.rollback }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$REGISTRY_TOKEN" | ssh target "docker login ghcr.io -u '${{ github.actor }}' --password-stdin" > /dev/null
+          trap 'ssh target "docker logout ghcr.io" > /dev/null || true' EXIT
+
+          # The tag expands here, on the runner, quoted for the server's shell.
+          # shellcheck disable=SC2029
+          if [[ "$ROLLBACK" == true ]]; then
+            ssh target /srv/vendra/bin/rollback
+          elif [[ "$DRY_RUN" == true ]]; then
+            ssh target /srv/vendra/bin/deploy "'$TAG'" --migration-dry-run
+          else
+            ssh target /srv/vendra/bin/deploy "'$TAG'"
+          fi
+
+      - name: Release on the server
+        if: always()
+        run: ssh target /srv/vendra/bin/status >> "$GITHUB_STEP_SUMMARY" 2>&1 || true

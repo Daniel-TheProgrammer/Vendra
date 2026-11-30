@@ -1,0 +1,78 @@
+# Deploys a tag while k6 sends steady traffic through the edge, and fails if
+# a single request failed (tests/load/zero-downtime.js). Proves the blue/green
+# switch drops nothing; run it after changing anything in deploy/.
+
+name: Zero-downtime check
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+      tag:
+        type: string
+        required: true
+      ref:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  check:
+    name: Deploy ${{ inputs.tag }} under load
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER || 'deploy' }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host target
+            HostName $DEPLOY_HOST
+            User $DEPLOY_USER
+            Port $DEPLOY_PORT
+            IdentityFile ~/.ssh/deploy
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+          EOF
+
+      - name: Deploy under load
+        env:
+          BASE_URL: https://${{ vars.APP_DOMAIN }}
+          TAG: ${{ inputs.tag }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$REGISTRY_TOKEN" | ssh target "docker login ghcr.io -u '${{ github.actor }}' --password-stdin" > /dev/null
+          trap 'ssh target "docker logout ghcr.io" > /dev/null || true' EXIT
+
+          docker run --rm -i --network host -e BASE_URL -e DURATION=5m \
+            -v "$PWD/tests/load:/scripts:ro" grafana/k6:0.55.0 run /scripts/zero-downtime.js &
+          load=$!
+
+          # Let the load settle, then switch colours under it. The same tag
+          # still goes through a full blue/green switch.
+          sleep 30
+          ssh target /srv/vendra/bin/deploy "'$TAG'" --skip-migrations
+
+          wait "$load"

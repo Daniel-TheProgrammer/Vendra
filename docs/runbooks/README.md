@@ -12,6 +12,7 @@ worked. Commands run in the app container (`docker compose exec app …`, or
 | [Stripe webhook outage](stripe-webhook-outage.md) | payments stay `processing`; Stripe reports failed deliveries; `payments:reconcile` fails |
 | [Restoring a tenant from backup](restore-tenant.md) | one tenant's data must be brought back without touching the others |
 | [Rotating secrets](rotating-secrets.md) | a secret leaked or is due for rotation |
+| [Rolling back a release](rollback.md) | the release just deployed misbehaves |
 
 First steps, whatever the symptom:
 

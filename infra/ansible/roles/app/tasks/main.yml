@@ -1,0 +1,60 @@
+# Where the stack lives, and the jobs that run on it outside the stack. Its
+# contents arrive with each deploy; the playbook only makes the place and
+# the timers.
+
+- name: Deploy directory
+  ansible.builtin.file:
+    path: "{{ app_dir }}"
+    state: directory
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: "0750"
+
+- name: Release state
+  ansible.builtin.file:
+    path: "{{ app_dir }}/state"
+    state: directory
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: "0750"
+
+# --- Scheduled jobs (docs/deployment.md, Backups) ----------------------------
+
+- name: Failure reports for the jobs
+  ansible.builtin.template:
+    src: vendra-notify-failure@.service.j2
+    dest: /etc/systemd/system/vendra-notify-failure@.service
+    mode: "0644"
+  notify: Reload systemd
+
+- name: Job services
+  ansible.builtin.template:
+    src: vendra-job.service.j2
+    dest: /etc/systemd/system/vendra-{{ item.name }}.service
+    mode: "0644"
+  loop: "{{ app_jobs }}"
+  loop_control:
+    label: "{{ item.name }}"
+  notify: Reload systemd
+
+- name: Job timers
+  ansible.builtin.template:
+    src: vendra-job.timer.j2
+    dest: /etc/systemd/system/vendra-{{ item.name }}.timer
+    mode: "0644"
+  loop: "{{ app_jobs }}"
+  loop_control:
+    label: "{{ item.name }}"
+  notify: Reload systemd
+
+- name: Reload systemd before enabling the timers
+  ansible.builtin.meta: flush_handlers
+
+- name: Timers are on
+  ansible.builtin.systemd_service:
+    name: vendra-{{ item.name }}.timer
+    state: started
+    enabled: true
+  loop: "{{ app_jobs }}"
+  loop_control:
+    label: "{{ item.name }}"

@@ -28,3 +28,6 @@ Thumbs.db
 
 # Local-only documents (the build roadmap lives outside the repo)
 /docs/*.pdf
+
+# Ansible: the real hosts and keys stay out of the repository.
+/infra/ansible/inventory.yml

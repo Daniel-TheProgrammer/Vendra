@@ -115,5 +115,7 @@ FROM nginx:${NGINX_VERSION}-alpine AS web
 ARG OS_PATCH_DATE=unset
 RUN echo "os patches: ${OS_PATCH_DATE}" && apk upgrade --no-cache
 
-COPY docker/nginx/default.conf /etc/nginx/conf.d/default.conf
+# The image renders /etc/nginx/templates/*.template into conf.d at start.
+ENV PHP_FPM_UPSTREAM=app:9000
+COPY docker/nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=prod /var/www/html/public /var/www/html/public

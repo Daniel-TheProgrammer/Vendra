@@ -21,7 +21,9 @@ server {
     location ~ \.php$ {
         try_files $uri =404;
 
-        fastcgi_pass app:9000;
+        # PHP_FPM_UPSTREAM: app:9000 by default; app-blue:9000 or app-green:9000
+        # on servers (deploy/compose.yaml). Substituted when the container starts.
+        fastcgi_pass ${PHP_FPM_UPSTREAM};
         fastcgi_index index.php;
         include fastcgi_params;
 

@@ -1,0 +1,38 @@
+# Who may log in. Public keys only: password and root logins are turned off.
+# The operator (sudo) runs this playbook after the first time; the deploy
+# user (docker group, no sudo) is what the CD workflows connect as.
+admin_user: ops
+admin_authorized_keys: []
+#  - "ssh-ed25519 AAAA... you@laptop"
+
+deploy_user: deploy
+deploy_authorized_keys: []
+#  - "ssh-ed25519 AAAA... github-actions-vendra-staging"
+
+ssh_port: 22
+
+# Where the stack lives; deploy/ is uploaded here by every deploy.
+app_dir: /srv/vendra
+
+# Small hosts: a swap file keeps a memory spike from killing PostgreSQL.
+swap_size_mb: 2048
+
+unattended_reboot: true
+unattended_reboot_time: "04:30"
+
+fail2ban_max_retry: 5
+fail2ban_ban_time: 1h
+
+# Jobs run by systemd timers on the host, outside the stack (bin/). A failure
+# is posted to the alert Slack webhook (bin/notify-failure). Times are UTC.
+app_jobs:
+  - name: backup
+    description: nightly database backup to object storage
+    command: backup
+    schedule: "*-*-* 01:30:00"
+    timeout: 1h
+  - name: restore-drill
+    description: monthly restore drill of the newest backup
+    command: restore-drill
+    schedule: "*-*-01 03:00:00"
+    timeout: 2h
