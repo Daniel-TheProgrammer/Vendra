@@ -1,0 +1,113 @@
+# A version tag → production, after a person approves (docs/deployment.md).
+#
+# Pushing v1.2.0 runs CI on the tag, which builds and pushes the 1.2.0
+# images. This waits for them, then deploys through the "production" GitHub
+# Environment, whose required reviewers approve the deploy job. Before
+# anything changes, the migrations are rehearsed on a copy of the database
+# (ADR 0014). The deploy is blue/green and switches back by itself if the new
+# release fails its health check behind the edge.
+#
+# By hand: roll back to the previous release, with the same approval.
+
+name: CD production
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      rollback:
+        description: Put the previous release back (no tag needed)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: Resolve the release
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - id: release
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [[ "$EVENT" == push ]]; then
+            [[ "$REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] \
+              || { echo "::error::$REF_NAME is not a version tag (vMAJOR.MINOR.PATCH)"; exit 1; }
+            # The image is tagged with the version, without the "v" (CI's semver tag).
+            echo "tag=${REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=rollback" >> "$GITHUB_OUTPUT"
+          fi
+
+  images:
+    name: Wait for the images
+    needs: resolve
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # CI on the tag builds them only once every check passed: no image, no deploy.
+      - name: Both images exist
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          image="ghcr.io/${REPOSITORY,,}"
+          for attempt in $(seq 1 110); do
+            if docker manifest inspect "$image:$TAG" > /dev/null 2>&1 \
+              && docker manifest inspect "$image-web:$TAG" > /dev/null 2>&1; then
+              echo "$image:$TAG and $image-web:$TAG are published"
+              exit 0
+            fi
+            echo "waiting for CI to publish $TAG ($attempt)"
+            sleep 30
+          done
+          echo "::error::CI did not publish $TAG: did it fail on the tag?"
+          exit 1
+
+  deploy:
+    needs: [resolve, images]
+    if: always() && needs.resolve.result == 'success' && (needs.images.result == 'success' || github.event_name == 'workflow_dispatch')
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: production
+      tag: ${{ needs.resolve.outputs.tag }}
+      ref: ${{ github.sha }}
+      migration-dry-run: ${{ github.event_name == 'push' }}
+      rollback: ${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}
+    secrets: inherit
+    permissions:
+      contents: read
+      packages: read
+
+  verify:
+    name: Verify production
+    needs: deploy
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      # Read-only: production data is customers' data, not a test fixture.
+      - name: Ready, and answering through the edge
+        env:
+          BASE_URL: https://${{ vars.APP_DOMAIN }}
+        run: |
+          curl -fsS --retry 5 --retry-delay 3 --retry-all-errors "$BASE_URL/health" | tee health.json
+          jq -e '.status == "ok"' health.json > /dev/null
+          curl -fsS "$BASE_URL/up" > /dev/null
+          code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE_URL/api/v1/tenant")"
+          [[ "$code" == 401 ]] || { echo "::error::an unauthenticated API call answered $code, not 401"; exit 1; }

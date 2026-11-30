@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+#
+# scripts/release start <version>    branch release/v<version> off develop, bump, changelog
+# scripts/release finish <version>   merge to main, tag, merge back to develop, push
+#
+# docs/releasing.md. Pushing the tag is what deploys to production
+# (cd-production.yml, after approval), so `finish` asks before it pushes.
+
+set -euo pipefail
+
+usage() {
+    echo "usage: scripts/release start|finish <version>   (MAJOR.MINOR.PATCH, no v)" >&2
+    exit 2
+}
+
+action="${1:-}"
+version="${2:-}"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || usage
+
+branch="release/v$version"
+tag="v$version"
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+die() {
+    echo "release: $*" >&2
+    exit 1
+}
+
+clean_and_current() {
+    [[ -z "$(git status --porcelain)" ]] || die "the working tree is not clean"
+    git fetch --quiet origin
+}
+
+# The version clients see: the OpenAPI document's info.version.
+bump() {
+    sed -i -E "s/('version' => )'[0-9]+\.[0-9]+\.[0-9]+'/\1'$version'/" config/api.php
+    sed -i -E "0,/^  version: [0-9]+\.[0-9]+\.[0-9]+$/s//  version: $version/" docs/openapi.yaml
+    grep -q "'version' => '$version'" config/api.php || die "could not bump config/api.php"
+    grep -q "^  version: $version$" docs/openapi.yaml || die "could not bump docs/openapi.yaml"
+}
+
+changelog() {
+    local section existing=""
+    section="$("$root/scripts/changelog" "$version" "" develop)"
+    [[ -f CHANGELOG.md ]] && existing="$(sed '1,/^## /{/^## /!d}' CHANGELOG.md)"
+
+    {
+        echo "# Changelog"
+        echo
+        echo "Every release of the Vendra API. Generated from the commit history by"
+        echo "scripts/changelog when a release is cut (docs/releasing.md); edit the wording"
+        echo "on the release branch before it is finished."
+        echo
+        echo "$section"
+        [[ -n "$existing" ]] && printf '%s\n' "$existing"
+    } > CHANGELOG.md.next
+    mv CHANGELOG.md.next CHANGELOG.md
+}
+
+case "$action" in
+    start)
+        clean_and_current
+        git rev-parse --verify --quiet "refs/tags/$tag" > /dev/null && die "$tag already exists"
+        git checkout --quiet develop
+        git merge --quiet --ff-only origin/develop
+        git checkout --quiet -b "$branch"
+
+        bump
+        changelog
+
+        git add config/api.php docs/openapi.yaml CHANGELOG.md
+        git commit --quiet -m "chore(release): $tag"
+        echo "On $branch: version bumped to $version, CHANGELOG.md written."
+        echo "Read CHANGELOG.md, fix only release blockers here, push the branch for"
+        echo "staging if you want it there, then: scripts/release finish $version"
+        ;;
+
+    finish)
+        clean_and_current
+        [[ "$(git rev-parse --abbrev-ref HEAD)" == "$branch" ]] || die "check out $branch first"
+
+        git checkout --quiet main
+        git merge --quiet --ff-only origin/main
+        git merge --no-ff --quiet "$branch" -m "Merge $branch into main"
+        git tag -a "$tag" -m "Vendra $version"
+
+        git checkout --quiet develop
+        git merge --quiet --ff-only origin/develop
+        git merge --no-ff --quiet "$branch" -m "Merge $branch into develop"
+
+        echo "main and develop have $tag locally. Pushing deploys $version to production"
+        echo "once the production environment's reviewers approve it."
+        read -r -p "Push main, develop and $tag now? [y/N] " answer
+        if [[ "$answer" == [yY] ]]; then
+            git push --quiet origin main develop "$tag"
+            git branch --quiet -d "$branch"
+            echo "Pushed. Follow it in Actions → CD production."
+        else
+            echo "Not pushed. When ready: git push origin main develop $tag"
+        fi
+        ;;
+
+    *)
+        usage
+        ;;
+esac

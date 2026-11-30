@@ -5,6 +5,7 @@ how to put the previous one back.
 
 ```
 push to develop ─► CI (tests, image develop-<sha>) ─► cd-staging ─► staging ─► smoke tests
+tag v1.2.0      ─► CI (image 1.2.0)                ─► cd-production ─► approval ─► production
 ```
 
 Nothing is built on a server. CI builds two images per commit and pushes
@@ -78,6 +79,18 @@ Staging runs the fake payment gateway with the test helpers on
 (`PAYMENTS_TEST_HELPERS=true`), and Caddy answers 200 on
 `WEBHOOK_SINK_DOMAIN`, the receiver the smoke tests subscribe.
 
+## Production (`cd-production.yml`)
+
+A version tag (`v1.2.0`) starts it; [releasing](releasing.md) is how tags
+are made. It waits until CI on the tag has published the `1.2.0` images
+(no images means a failed check, and nothing deploys), then deploys through
+the `production` GitHub Environment, whose **required reviewers** approve the
+job before it runs. Production adds a migration dry run on a copy of the
+live database before anything changes ([ADR 0014](adr/0014-zero-downtime-migrations.md)),
+and after the switch only reads: `/health` is `ok`, `/up` answers, an
+unauthenticated call is refused. No smoke collection: production data is
+customers' data.
+
 ## Rolling back
 
 ```sh
@@ -85,7 +98,8 @@ ssh deploy@<host> /srv/vendra/bin/rollback          # to the previous release
 ssh deploy@<host> /srv/vendra/bin/rollback 1.1.0    # to a given one
 ```
 
-Same blue/green switch, without migrations. [Runbook](runbooks/rollback.md).
+or *Actions → CD production → Run workflow* with **rollback**, behind the same
+approval. Same blue/green switch, without migrations. [Runbook](runbooks/rollback.md).
 
 ## Backups
 
@@ -136,8 +150,9 @@ tenant or all: [runbook](runbooks/restore-tenant.md).
    | `API_DOCS_PASSWORD`, `HORIZON_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`, `ALERT_SLACK_WEBHOOK_URL` | operators |
 
    Secret values must not contain a single quote (the rendered `.env` quotes
-   them).
-3. **Run** *CD staging → Run workflow*. The
+   them). For production, add **required reviewers** and restrict the
+   environment's deployment branches and tags to `v*`.
+3. **Run** *CD staging → Run workflow* (or push a tag for production). The
    first deploy creates the databases, runs every migration and requests the
    certificate.
 

@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+#
+# scripts/changelog <version> [from-ref] [to-ref]
+#
+# Prints the CHANGELOG.md section for a release, from the Conventional Commit
+# subjects between two refs (default: the previous tag, or the first commit,
+# to HEAD). Merge commits and release bookkeeping are left out. Entries are
+# grouped by type; a "!" after the type, or "BREAKING CHANGE:" in the body,
+# lists the commit again under "Breaking changes".
+
+set -euo pipefail
+
+version="${1:?usage: scripts/changelog <version> [from-ref] [to-ref]}"
+to="${3:-HEAD}"
+from="${2:-$(git describe --tags --abbrev=0 "$to" 2> /dev/null || git rev-list --max-parents=0 "$to" | tail -n 1)}"
+
+declare -A titles=(
+    [feat]="Features"
+    [fix]="Fixes"
+    [perf]="Performance"
+    [refactor]="Refactoring"
+    [docs]="Documentation"
+    [build]="Build"
+    [ci]="Continuous integration"
+    [test]="Tests"
+    [revert]="Reverts"
+)
+order=(feat fix perf refactor docs build ci test revert)
+declare -A entries=()
+breaking=""
+
+# Subject, then body, then a record separator: bodies span lines.
+while IFS=$'\x1f' read -r -d $'\x1e' hash subject body; do
+    hash="${hash#$'\n'}"
+    [[ "$subject" =~ ^([a-z]+)(\(([^\)]+)\))?(!)?:\ (.+)$ ]] || continue
+    type="${BASH_REMATCH[1]}"
+    scope="${BASH_REMATCH[3]}"
+    bang="${BASH_REMATCH[4]}"
+    summary="${BASH_REMATCH[5]}"
+
+    [[ "$type" == chore && "$scope" == release ]] && continue
+    [[ -n "${titles[$type]:-}" ]] || continue
+
+    line="- ${scope:+**$scope**: }$summary (${hash:0:7})"
+    entries[$type]+="$line"$'\n'
+
+    if [[ -n "$bang" || "$body" == *"BREAKING CHANGE:"* ]]; then
+        breaking+="$line"$'\n'
+    fi
+done < <(git log --no-merges --reverse --format='%H%x1f%s%x1f%b%x1e' "$from..$to")
+
+echo "## $version ($(date -u +%Y-%m-%d))"
+echo
+
+if [[ -n "$breaking" ]]; then
+    echo "### Breaking changes"
+    echo
+    printf '%s\n' "$breaking"
+fi
+
+for type in "${order[@]}"; do
+    [[ -n "${entries[$type]:-}" ]] || continue
+    echo "### ${titles[$type]}"
+    echo
+    printf '%s\n' "${entries[$type]}"
+done

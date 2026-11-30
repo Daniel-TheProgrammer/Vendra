@@ -31,7 +31,8 @@ operators rely on is described in [`docs`](docs): [API conventions](docs/api-con
 queues, alerts; the Grafana stack behind
 `docker compose --profile observability up -d`),
 [feature flags](docs/feature-flags.md), [deployment](docs/deployment.md)
-(servers in [`infra/`](infra/README.md)) and the [runbooks](docs/runbooks).
+(servers in [`infra/`](infra/README.md)), [releasing](docs/releasing.md) and the
+[runbooks](docs/runbooks).
 
 ## Requirements
 
@@ -97,6 +98,7 @@ make fresh         # drop, migrate and seed
 make test          # run the test suite (real PostgreSQL)
 make test-coverage # with coverage, fails under 85%
 make check         # every quality gate CI runs: Pint, Larastan, Rector, Deptrac
+make release-start VERSION=1.2.0   # cut a release (docs/releasing.md)
 make help          # full list
 ```
 
