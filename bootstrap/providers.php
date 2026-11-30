@@ -12,11 +12,13 @@ use App\Modules\Search\SearchServiceProvider;
 use App\Modules\Tenancy\TenancyServiceProvider;
 use App\Modules\Webhooks\WebhooksServiceProvider;
 use App\Providers\AppServiceProvider;
+use App\Shared\Infrastructure\Observability\ObservabilityServiceProvider;
 use App\Shared\SharedServiceProvider;
 
 return [
     AppServiceProvider::class,
     SharedServiceProvider::class,
+    ObservabilityServiceProvider::class,
 
     // Modules, in dependency order.
     TenancyServiceProvider::class,

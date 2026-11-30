@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Shared\Infrastructure\Logging\AddRoute;
+use App\Shared\Infrastructure\Logging\JsonLineFormatter;
 use Monolog\Handler\NullHandler;
 use Monolog\Handler\StreamHandler;
 use Monolog\Handler\SyslogUdpHandler;
@@ -105,6 +107,22 @@ return [
             ],
             'formatter' => env('LOG_STDERR_FORMATTER'),
             'processors' => [PsrLogMessageProcessor::class],
+        ],
+
+        /*
+         * Production and containers: one JSON object per line on stderr,
+         * with request_id, tenant_id, user_id and route on every line
+         * (docs/observability.md). The collector ships it from there.
+         */
+        'json' => [
+            'driver' => 'monolog',
+            'level' => env('LOG_LEVEL', 'debug'),
+            'handler' => StreamHandler::class,
+            'handler_with' => [
+                'stream' => 'php://stderr',
+            ],
+            'formatter' => JsonLineFormatter::class,
+            'processors' => [PsrLogMessageProcessor::class, AddRoute::class],
         ],
 
         'syslog' => [
