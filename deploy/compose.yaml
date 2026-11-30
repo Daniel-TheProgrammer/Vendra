@@ -1,0 +1,264 @@
+# The stack on a server (staging, production): docs/deployment.md.
+#
+# Lives in /srv/vendra next to the rendered .env and state/release.env, which
+# names the image tag each colour runs. Always driven through bin/deploy,
+# bin/rollback and friends, never with a bare `docker compose up`: the two
+# application colours are behind profiles so they only start when named.
+#
+#   caddy ─► web-blue  ─► app-blue     one colour serves; the other is
+#        └─► web-green ─► app-green    started, checked, switched to, drained
+#
+#   worker (Horizon), scheduler, outbox-relay: one of each, rolled after the switch.
+
+name: vendra
+
+x-app: &app
+  env_file: .env
+  environment:
+    DB_HOST: postgres
+    REDIS_HOST: redis
+    MEILISEARCH_HOST: http://meilisearch:7700
+    OTEL_PHP_AUTOLOAD_ENABLED: "true"
+    OTEL_TRACES_EXPORTER: otlp
+    OTEL_METRICS_EXPORTER: none
+    OTEL_LOGS_EXPORTER: none
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    OTEL_EXPORTER_OTLP_PROTOCOL: http/json
+    OTEL_EXPORTER_OTLP_TIMEOUT: "2000"
+    OTEL_PROPAGATORS: tracecontext,baggage
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  restart: unless-stopped
+  logging: &logging
+    driver: json-file
+    options:
+      max-size: "20m"
+      max-file: "5"
+      labels: "com.docker.compose.project,com.docker.compose.service"
+
+# php-fpm finishes the requests it is serving on SIGQUIT; SIGTERM would cut them.
+x-fpm: &fpm
+  <<: *app
+  stop_signal: SIGQUIT
+  stop_grace_period: 60s
+
+x-web: &web
+  restart: unless-stopped
+  stop_grace_period: 30s
+  logging: *logging
+  healthcheck:
+    test: ["CMD-SHELL", "curl -fsS http://127.0.0.1/health > /dev/null || exit 1"]
+    interval: 10s
+    timeout: 5s
+    retries: 3
+    start_period: 20s
+
+services:
+  caddy:
+    image: caddy:2.8.4-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?APP_DOMAIN must be set in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL must be set in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Written by bin/deploy: which colour serves, and optional extra sites.
+      - ./state/caddy:/etc/caddy/live:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+    logging: *logging
+
+  app-blue:
+    <<: *fpm
+    profiles: ["blue"]
+    image: ${DEPLOY_IMAGE:?DEPLOY_IMAGE must be set in .env}:${BLUE_TAG:-none}
+
+  web-blue:
+    <<: *web
+    profiles: ["blue"]
+    image: ${DEPLOY_IMAGE}-web:${BLUE_TAG:-none}
+    environment:
+      PHP_FPM_UPSTREAM: app-blue:9000
+    depends_on:
+      app-blue:
+        condition: service_healthy
+
+  app-green:
+    <<: *fpm
+    profiles: ["green"]
+    image: ${DEPLOY_IMAGE}:${GREEN_TAG:-none}
+
+  web-green:
+    <<: *web
+    profiles: ["green"]
+    image: ${DEPLOY_IMAGE}-web:${GREEN_TAG:-none}
+    environment:
+      PHP_FPM_UPSTREAM: app-green:9000
+    depends_on:
+      app-green:
+        condition: service_healthy
+
+  worker:
+    <<: *app
+    image: ${DEPLOY_IMAGE}:${WORKERS_TAG:-none}
+    command: ["php", "artisan", "horizon"]
+    healthcheck:
+      disable: true
+    stop_grace_period: 120s
+
+  scheduler:
+    <<: *app
+    image: ${DEPLOY_IMAGE}:${WORKERS_TAG:-none}
+    command: ["php", "artisan", "schedule:work"]
+    healthcheck:
+      disable: true
+
+  outbox-relay:
+    <<: *app
+    image: ${DEPLOY_IMAGE}:${WORKERS_TAG:-none}
+    command: ["php", "artisan", "outbox:relay"]
+    healthcheck:
+      disable: true
+    stop_grace_period: 30s
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-vendra}
+      POSTGRES_USER: ${DB_ADMIN_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?DB_ADMIN_PASSWORD must be set in .env}
+      POSTGRES_INITDB_ARGS: "--data-checksums"
+      APP_DB_USER: ${DB_USERNAME:-vendra}
+      APP_DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
+    command: ["postgres", "-c", "shared_buffers=256MB", "-c", "max_connections=100", "-c", "lock_timeout=10s"]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    shm_size: 256mb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_ADMIN_USERNAME:-postgres} -d ${DB_DATABASE:-vendra}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    restart: unless-stopped
+    logging: *logging
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.12
+    environment:
+      MEILI_MASTER_KEY: ${MEILISEARCH_KEY:?MEILISEARCH_KEY must be set in .env}
+      MEILI_ENV: production
+      MEILI_NO_ANALYTICS: "true"
+    volumes:
+      - meilisearch-data:/meili_data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:7700/health > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+    logging: *logging
+
+  # --- Observability (docs/observability.md), profile "observability" -------
+  # Grafana is bound to the host's loopback: reach it through an SSH tunnel
+  # (ssh -L 3000:127.0.0.1:3000 deploy@host), never from the internet.
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.115.1
+    profiles: ["observability"]
+    command: ["--config=/etc/otelcol/config.yaml"]
+    user: "0:0"
+    environment:
+      DEPLOYMENT_ENVIRONMENT: ${APP_ENV:-production}
+    volumes:
+      - ./observability/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    depends_on: [tempo, loki]
+    restart: unless-stopped
+
+  tempo-init:
+    image: grafana/tempo:2.6.1
+    profiles: ["observability"]
+    user: root
+    entrypoint: ["chown", "10001:10001", "/var/tempo"]
+    volumes:
+      - tempo-data:/var/tempo
+
+  tempo:
+    image: grafana/tempo:2.6.1
+    profiles: ["observability"]
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./observability/tempo.yaml:/etc/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    depends_on:
+      tempo-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  loki:
+    image: grafana/loki:3.3.2
+    profiles: ["observability"]
+    command: ["-config.file=/etc/loki/config.yaml"]
+    volumes:
+      - ./observability/loki.yaml:/etc/loki/config.yaml:ro
+      - loki-data:/loki
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    profiles: ["observability"]
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD must be set in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/vendra-overview.json
+      GF_SMTP_ENABLED: "true"
+      GF_SMTP_HOST: ${GRAFANA_SMTP_HOST:-}
+      GF_SMTP_USER: ${GRAFANA_SMTP_USER:-}
+      GF_SMTP_PASSWORD: ${GRAFANA_SMTP_PASSWORD:-}
+      GF_SMTP_FROM_ADDRESS: ${GRAFANA_SMTP_FROM:-alerts@vendra.local}
+      ALERT_EMAIL: ${ALERT_EMAIL:-}
+      ALERT_SLACK_WEBHOOK_URL: ${ALERT_SLACK_WEBHOOK_URL:-https://hooks.slack.invalid/not-configured}
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on: [loki, tempo]
+    restart: unless-stopped
+
+volumes:
+  caddy-data:
+  caddy-config:
+  postgres-data:
+  redis-data:
+  meilisearch-data:
+  tempo-data:
+  loki-data:
+  grafana-data:

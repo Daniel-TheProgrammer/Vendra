@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+#
+# bin/restore-drill [backup key]
+#
+# Proves the backups restore: takes the newest dump (or the one named),
+# restores it into a throwaway PostgreSQL, and checks what came back: the
+# schema is current, tenants and their data are there, and every journal
+# entry balances. Times each step, so "how long would a restore take" has an
+# answer. Never touches the live database. Monthly, by the
+# vendra-restore-drill timer; `make restore-drill HOST=...` runs it by hand.
+
+source "$(dirname "$0")/lib.sh"
+
+bucket="$(env_value BACKUP_BUCKET)"
+[[ -n "$bucket" ]] || die "BACKUP_BUCKET is not set in .env"
+prefix="postgres/$(env_value APP_ENV)"
+scratch="vendra-restore-drill"
+password="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+
+s3() {
+    docker run --rm -i \
+        -e AWS_ACCESS_KEY_ID="$(env_value AWS_ACCESS_KEY_ID)" \
+        -e AWS_SECRET_ACCESS_KEY="$(env_value AWS_SECRET_ACCESS_KEY)" \
+        -e AWS_DEFAULT_REGION="$(env_value AWS_DEFAULT_REGION)" \
+        amazon/aws-cli:2.22.35 --endpoint-url "$(env_value AWS_ENDPOINT)" "$@"
+}
+
+sql() {
+    docker exec -i "$scratch" psql -v ON_ERROR_STOP=1 -U postgres -d vendra -Atc "$1"
+}
+
+cleanup() {
+    docker rm -f "$scratch" > /dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+step() {
+    local name="$1" started
+    shift
+    started="$(date +%s)"
+    "$@"
+    timings+=("$name: $(( $(date +%s) - started ))s")
+}
+timings=()
+drill_started="$(date +%s)"
+
+key="${1:-}"
+if [[ -z "$key" ]]; then
+    key="$prefix/$(s3 s3 ls "s3://$bucket/$prefix/" | awk '{print $4}' | sort | tail -n 1)"
+fi
+[[ "$key" == *.dump ]] || die "no backup found under s3://$bucket/$prefix/"
+log "drilling with s3://$bucket/$key"
+
+start_scratch() {
+    docker run -d --name "$scratch" -e POSTGRES_PASSWORD="$password" -e POSTGRES_DB=vendra postgres:16-alpine > /dev/null
+    wait_for 60 "scratch postgres" docker exec "$scratch" pg_isready -U postgres -d vendra
+    # The dump's objects belong to the application role.
+    sql "CREATE ROLE \"$(env_value DB_USERNAME)\" NOLOGIN" > /dev/null
+}
+
+restore() {
+    s3 s3 cp "s3://$bucket/$key" - --only-show-errors \
+        | docker exec -i "$scratch" pg_restore -U postgres -d vendra --exit-on-error --no-privileges
+}
+
+failures=0
+expect() {
+    local description="$1" actual="$2" wanted="$3"
+    if [[ "$actual" == "$wanted" ]]; then
+        log "ok: $description"
+    else
+        log "FAILED: $description (got $actual, wanted $wanted)"
+        failures=$(( failures + 1 ))
+    fi
+}
+
+verify() {
+    local tenants migrations unbalanced
+    tenants="$(sql 'SELECT count(*) FROM tenants')"
+    migrations="$(sql 'SELECT count(*) FROM migrations')"
+    # As the superuser: row-level security does not hide any tenant's rows here.
+    unbalanced="$(sql 'SELECT count(*) FROM (SELECT entry_id FROM journal_lines GROUP BY entry_id HAVING sum(debit) <> sum(credit)) e')"
+
+    log "restored: $tenants tenant(s), $migrations migration(s), $(sql 'SELECT count(*) FROM orders') order(s), $(sql 'SELECT count(*) FROM journal_entries') journal entr(ies)"
+    expect "the schema came back" "$(( migrations > 0 ))" 1
+    expect "tenants came back" "$(( tenants > 0 ))" 1
+    expect "every journal entry balances" "$unbalanced" 0
+    expect "no balance disagrees with its journal" \
+        "$(sql 'SELECT count(*) FROM account_balances b WHERE (b.debit_total, b.credit_total) <> (SELECT coalesce(sum(debit), 0), coalesce(sum(credit), 0) FROM journal_lines l WHERE l.account_id = b.account_id)')" 0
+}
+
+step "start a scratch database" start_scratch
+step "download and restore" restore
+step "verify" verify
+
+total=$(( $(date +%s) - drill_started ))
+for timing in "${timings[@]}"; do
+    log "$timing"
+done
+log "total: ${total}s"
+
+if (( failures > 0 )); then
+    record "restore-drill $key FAILED ($failures check(s)) ${total}s"
+    die "$failures check(s) failed"
+fi
+
+record "restore-drill $key ok ${total}s"

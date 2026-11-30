@@ -11,6 +11,8 @@ use App\Modules\Payments\Domain\Events\PaymentCaptured;
 use App\Modules\Payments\Domain\Events\PaymentDisputed;
 use App\Modules\Payments\Domain\Events\PaymentFailed;
 use App\Modules\Payments\Domain\Events\RefundIssued;
+use App\Modules\Payments\Http\Controllers\TestHelperController;
+use App\Modules\Payments\Http\Middleware\EnableTestHelpers;
 use App\Modules\Payments\Infrastructure\Gateway\FakeGateway;
 use App\Modules\Payments\Infrastructure\Gateway\Stripe\StripeGateway;
 use App\Modules\Payments\Infrastructure\Listeners\ReleasePaymentsOfCancelledOrder;
@@ -19,6 +21,7 @@ use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Client\Factory as Http;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Route;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
 
@@ -64,5 +67,15 @@ final class PaymentsServiceProvider extends ModuleServiceProvider
         parent::boot();
 
         Event::listen(OrderCancelled::class, ReleasePaymentsOfCancelledOrder::class);
+
+        // Outside api/: not a versioned endpoint, not in the OpenAPI document.
+        Route::middleware(['api', 'auth:sanctum,api-key', 'tenant', 'permission:payments.manage', EnableTestHelpers::class])
+            ->prefix('test-helpers')
+            ->name('test-helpers.')
+            ->group(static function (): void {
+                Route::post('payment-intents/{paymentIntent}/authorise', [TestHelperController::class, 'authorise'])
+                    ->whereUuid('paymentIntent')
+                    ->name('payment-intents.authorise');
+            });
     }
 }

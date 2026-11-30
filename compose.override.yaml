@@ -14,7 +14,7 @@ services:
   nginx:
     volumes:
       - ./public:/var/www/html/public:ro
-      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./docker/nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
 
   worker:
     build:

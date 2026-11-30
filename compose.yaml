@@ -48,6 +48,9 @@ services:
       context: .
       dockerfile: docker/app/Dockerfile
       target: web
+    environment:
+      # nginx renders /etc/nginx/templates with it (docker/nginx).
+      PHP_FPM_UPSTREAM: app:9000
     ports:
       - "${APP_PORT:-8080}:80"
     depends_on:

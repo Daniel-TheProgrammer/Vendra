@@ -1,0 +1,468 @@
+{
+    "info": {
+        "name": "Vendra smoke",
+        "description": "Run after every deploy (cd-staging.yml): one customer journey through a fresh tenant, end to end. register, create a product, place an order, pay it with the fake gateway, see the ledger balance and the webhook arrive at the test receiver.\n\nVariables: maxResponseMs (3000), baseUrl (https://staging.example.com), sinkUrl (a receiver that answers 2xx to POST; staging's Caddy serves one, docs/deployment.md).\n\nnpx newman@6.2.1 run tests/smoke/vendra.postman_collection.json --env-var baseUrl=… --env-var sinkUrl=…",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "event": [
+        {
+            "listen": "prerequest",
+            "script": {
+                "type": "text/javascript",
+                "exec": [
+                    "// One fresh identity per run, so runs never collide.",
+                    "if (!pm.collectionVariables.get('run')) {",
+                    "    const run = pm.variables.replaceIn('{{$guid}}').slice(0, 8);",
+                    "    pm.collectionVariables.set('run', run);",
+                    "    pm.collectionVariables.set('email', `smoke+${run}@example.com`);",
+                    "    pm.collectionVariables.set('password', `Smoke-${pm.variables.replaceIn('{{$guid}}')}-9q!`);",
+                    "    pm.collectionVariables.set('sku', `SMOKE-${run}`.toUpperCase());",
+                    "}",
+                    "",
+                    "// Every create is idempotent and needs a key (docs/api-conventions.md).",
+                    "if (pm.request.method === 'POST' || pm.request.method === 'PUT') {",
+                    "    pm.request.headers.upsert({ key: 'Idempotency-Key', value: pm.variables.replaceIn('{{$guid}}') });",
+                    "}",
+                    "pm.request.headers.upsert({ key: 'Accept', value: 'application/json' });",
+                    "pm.request.headers.upsert({ key: 'X-Request-Id', value: `smoke-${pm.collectionVariables.get('run')}-${pm.info.iteration}-${Date.now()}` });",
+                    "",
+                    "const token = pm.collectionVariables.get('token');",
+                    "if (token) {",
+                    "    pm.request.headers.upsert({ key: 'Authorization', value: `Bearer ${token}` });",
+                    "}"
+                ]
+            }
+        },
+        {
+            "listen": "test",
+            "script": {
+                "type": "text/javascript",
+                "exec": [
+                    "const budget = Number(pm.variables.get('maxResponseMs') || 3000);",
+                    "pm.test(`answers within ${budget} ms`, () => pm.expect(pm.response.responseTime).to.be.below(budget));",
+                    "pm.test('carries a request id', () => pm.response.to.have.header('X-Request-Id'));"
+                ]
+            }
+        }
+    ],
+    "variable": [
+        {
+            "key": "baseUrl",
+            "value": "http://localhost:8088"
+        },
+        {
+            "key": "sinkUrl",
+            "value": ""
+        },
+        {
+            "key": "run",
+            "value": ""
+        },
+        {
+            "key": "token",
+            "value": ""
+        },
+        {
+            "key": "maxResponseMs",
+            "value": "3000"
+        }
+    ],
+    "item": [
+        {
+            "name": "Health",
+            "request": {
+                "method": "GET",
+                "url": "{{baseUrl}}/health"
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test('every dependency is usable', () => {",
+                            "    pm.response.to.have.status(200);",
+                            "    pm.expect(pm.response.json().status).to.eql('ok');",
+                            "});"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Register",
+            "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/api/v1/auth/register",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    }
+                ],
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"name\": \"Smoke Test\",\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\",\n  \"password_confirmation\": \"{{password}}\",\n  \"tenant_name\": \"Smoke {{run}}\",\n  \"device_name\": \"smoke\"\n}"
+                }
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test('a user and their tenant are created', () => pm.response.to.have.status(201));",
+                            "const session = pm.response.json().data;",
+                            "pm.collectionVariables.set('token', session.token);",
+                            "pm.collectionVariables.set('tenant', session.tenant.id);",
+                            "pm.test('the user owns the tenant', () => pm.expect(session.role).to.eql('owner'));"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Feature flags",
+            "request": {
+                "method": "GET",
+                "url": "{{baseUrl}}/api/v1/me/features"
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test('the tenant\\'s flags are listed', () => {",
+                            "    pm.response.to.have.status(200);",
+                            "    pm.expect(pm.response.json().data).to.have.property('api_v2');",
+                            "});"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Connect a payment account",
+            "request": {
+                "method": "PUT",
+                "url": "{{baseUrl}}/api/v1/payments/account",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    }
+                ],
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"account_id\": \"acct_smoke{{run}}\"\n}"
+                }
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test('connected', () => pm.response.to.have.status(201));"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Subscribe the test receiver",
+            "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/api/v1/webhooks/subscriptions",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    }
+                ],
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"url\": \"{{sinkUrl}}\",\n  \"event_types\": [\"orders.order_paid\"]\n}"
+                }
+            },
+            "event": [
+                {
+                    "listen": "prerequest",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "// Locally there is no public receiver (the SSRF guard refuses private ones):",
+                            "// run without sinkUrl and the webhook steps are skipped. CD always sets it.",
+                            "if (!pm.variables.get('sinkUrl')) {",
+                            "    console.log('sinkUrl not set: skipping', pm.info.requestName);",
+                            "    pm.execution.skipRequest();",
+                            "}"
+                        ]
+                    }
+                },
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test('subscribed', () => pm.response.to.have.status(201));",
+                            "pm.collectionVariables.set('subscription', pm.response.json().data.id);"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Create a product",
+            "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/api/v1/products",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    }
+                ],
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"name\": \"Smoke Mug\",\n  \"status\": \"active\",\n  \"variants\": [{\n    \"sku\": \"{{sku}}\",\n    \"prices\": [{ \"currency\": \"USD\", \"amount\": \"12.50\" }]\n  }]\n}"
+                }
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test('created', () => pm.response.to.have.status(201));",
+                            "pm.collectionVariables.set('variant', pm.response.json().data.variants[0].id);"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Receive stock",
+            "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/api/v1/variants/{{variant}}/stock-adjustments",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    }
+                ],
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"quantity\": 10,\n  \"reason\": \"received\"\n}"
+                }
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test('received', () => pm.response.to.have.status(201));"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Place an order",
+            "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/api/v1/orders",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    }
+                ],
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"currency\": \"USD\",\n  \"customer\": { \"email\": \"buyer+{{run}}@example.com\", \"name\": \"Smoke Buyer\" },\n  \"lines\": [{ \"variant_id\": \"{{variant}}\", \"quantity\": 2 }]\n}"
+                }
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test('placed', () => pm.response.to.have.status(201));",
+                            "pm.collectionVariables.set('order', pm.response.json().data.id);"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Start the payment",
+            "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/api/v1/orders/{{order}}/payment-intents"
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test('started', () => pm.response.to.have.status(201));",
+                            "pm.collectionVariables.set('intent', pm.response.json().data.id);"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Customer confirms (fake gateway)",
+            "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/test-helpers/payment-intents/{{intent}}/authorise"
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test('authorised', () => pm.response.to.have.status(204));"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Capture",
+            "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/api/v1/payment-intents/{{intent}}/capture"
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test('captured', () => {",
+                            "    pm.response.to.have.status(200);",
+                            "    pm.expect(pm.response.json().data.status).to.eql('succeeded');",
+                            "});"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "The order is paid",
+            "request": {
+                "method": "GET",
+                "url": "{{baseUrl}}/api/v1/orders/{{order}}"
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "// Booked through the outbox and the queue: give it a moment.",
+                            "const tries = Number(pm.collectionVariables.get('tries') || 0);",
+                            "const status = pm.response.code === 200 ? pm.response.json().data.status : null;",
+                            "if (pm.response.code === 200 && status !== 'paid' && tries < 30) {",
+                            "    pm.collectionVariables.set('tries', tries + 1);",
+                            "    setTimeout(() => {}, 2000);",
+                            "    postman.setNextRequest(pm.info.requestName);",
+                            "} else {",
+                            "    pm.collectionVariables.unset('tries');",
+                            "    pm.test('paid', () => pm.expect(status).to.eql('paid'));",
+                            "}"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "The ledger balances",
+            "request": {
+                "method": "GET",
+                "url": "{{baseUrl}}/api/v1/ledger/trial-balance"
+            },
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "// Booked from PaymentCaptured through the outbox and the queue.",
+                            "const tries = Number(pm.collectionVariables.get('tries') || 0);",
+                            "const body = pm.response.code === 200 ? pm.response.json().data : null;",
+                            "const usd = body ? body.currencies.find(c => c.currency === 'USD') : undefined;",
+                            "if (pm.response.code === 200 && !usd && tries < 30) {",
+                            "    pm.collectionVariables.set('tries', tries + 1);",
+                            "    setTimeout(() => {}, 2000);",
+                            "    postman.setNextRequest(pm.info.requestName);",
+                            "} else {",
+                            "    pm.collectionVariables.unset('tries');",
+                            "    pm.test('the payment was booked', () => pm.expect(usd, JSON.stringify(body)).to.be.an('object'));",
+                            "    pm.test('debits equal credits', () => {",
+                            "        pm.expect(usd.balanced, JSON.stringify(usd)).to.eql(true);",
+                            "        pm.expect(Number(usd.total_debits)).to.eql(Number(usd.total_credits));",
+                            "        pm.expect(Number(usd.total_debits)).to.be.above(0);",
+                            "    });",
+                            "}"
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "The webhook reached the receiver",
+            "request": {
+                "method": "GET",
+                "url": "{{baseUrl}}/api/v1/webhooks/deliveries?subscription_id={{subscription}}&event_type=orders.order_paid"
+            },
+            "event": [
+                {
+                    "listen": "prerequest",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "// Locally there is no public receiver (the SSRF guard refuses private ones):",
+                            "// run without sinkUrl and the webhook steps are skipped. CD always sets it.",
+                            "if (!pm.variables.get('sinkUrl')) {",
+                            "    console.log('sinkUrl not set: skipping', pm.info.requestName);",
+                            "    pm.execution.skipRequest();",
+                            "}"
+                        ]
+                    }
+                },
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "const tries = Number(pm.collectionVariables.get('tries') || 0);",
+                            "const deliveries = pm.response.code === 200 ? pm.response.json().data : [];",
+                            "const delivered = deliveries.find(d => d.status === 'succeeded');",
+                            "if (pm.response.code === 200 && !delivered && tries < 30) {",
+                            "    pm.collectionVariables.set('tries', tries + 1);",
+                            "    setTimeout(() => {}, 2000);",
+                            "    postman.setNextRequest(pm.info.requestName);",
+                            "} else {",
+                            "    pm.collectionVariables.unset('tries');",
+                            "    pm.test('delivered and acknowledged', () => {",
+                            "        pm.expect(delivered, JSON.stringify(deliveries)).to.be.an('object');",
+                            "        pm.expect(delivered.response_code).to.be.within(200, 299);",
+                            "    });",
+                            "}"
+                        ]
+                    }
+                }
+            ]
+        }
+    ]
+}

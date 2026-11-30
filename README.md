@@ -30,7 +30,8 @@ operators rely on is described in [`docs`](docs): [API conventions](docs/api-con
 [observability](docs/observability.md) (structured logs, traces, health,
 queues, alerts; the Grafana stack behind
 `docker compose --profile observability up -d`),
-[feature flags](docs/feature-flags.md) and the [runbooks](docs/runbooks).
+[feature flags](docs/feature-flags.md), [deployment](docs/deployment.md)
+(servers in [`infra/`](infra/README.md)) and the [runbooks](docs/runbooks).
 
 ## Requirements
 

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+#
+# bin/notify-failure <what failed>
+#
+# Run by systemd when a timer's job fails (OnFailure=, infra/ansible/roles/app):
+# a backup that fails at night must not wait for someone to look. Posts to the
+# alert Slack webhook; without one, the failure is in the journal and in
+# state/releases.log only.
+
+source "$(dirname "$0")/lib.sh"
+
+what="${1:-a scheduled job}"
+host="$(hostname)"
+environment="$(env_value APP_ENV)"
+webhook="$(env_value ALERT_SLACK_WEBHOOK_URL)"
+message="Vendra $environment ($host): $what failed. journalctl -u $what --since today; docs/runbooks."
+
+record "FAILED $what"
+
+if [[ -z "$webhook" ]]; then
+    log "$message (no ALERT_SLACK_WEBHOOK_URL to tell)"
+    exit 0
+fi
+
+payload="$(jq -n --arg text "$message" '{text: $text}')"
+curl -fsS --max-time 10 -H 'Content-Type: application/json' -d "$payload" "$webhook" > /dev/null

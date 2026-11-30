@@ -16,11 +16,22 @@ time, because everything they did after it is lost.**
 
 - The tenant id (`php artisan tenant:list`) and the instant to restore to,
   in UTC.
-- A backup that covers that instant. Where backups are kept and how a copy
-  is restored belongs to the deployment (the infrastructure documentation
-  that ships with the deploy pipeline); this runbook starts once a restored
-  copy is reachable as database `vendra_restore` on a host production does
-  not serve from.
+- The nightly backup from before that instant
+  ([backups](../deployment.md#backups)): `s3://$BACKUP_BUCKET/postgres/production/`.
+  Restore it into a database production does not serve from, on the same
+  host:
+
+  ```sh
+  docker compose exec -T postgres createdb -U postgres -O vendra vendra_restore
+  aws s3 cp s3://$BACKUP_BUCKET/postgres/production/<timestamp>.dump - \
+    | docker compose exec -T postgres pg_restore -U postgres -d vendra_restore --no-owner --role=vendra
+  ```
+
+  The host has no AWS CLI: use the container `bin/backup` uses
+  (`docker run --rm -i amazon/aws-cli:2.22.35`, with the credentials and
+  `--endpoint-url` from `.env`). `bin/restore-drill` does the same restore
+  into a throwaway container every month,
+  so this is known to work and how long it takes is in `state/releases.log`.
 - Decide the scope with the tenant: **everything** (the usual answer) or
   specific tables (catalog only, after a bad import). Partial restores must
   respect foreign keys: products without their variants, or orders without

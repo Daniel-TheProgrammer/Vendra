@@ -1,0 +1,16 @@
+# Managed by Ansible (infra/ansible/roles/base). Changes here are overwritten.
+Port {{ ssh_port }}
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+AllowUsers {{ admin_user }} {{ deploy_user }}
+MaxAuthTries 3
+LoginGraceTime 30
+X11Forwarding no
+AllowAgentForwarding no
+# Grafana is reached through a tunnel: ssh -L 3000:127.0.0.1:3000 {{ admin_user }}@host
+AllowTcpForwarding local
+ClientAliveInterval 300
+ClientAliveCountMax 2

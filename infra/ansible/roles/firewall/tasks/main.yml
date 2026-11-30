@@ -1,0 +1,37 @@
+# Inbound: SSH and the edge (Caddy), nothing else.
+#
+# Docker publishes container ports through its own iptables rules, ahead of
+# ufw: a port published in compose.yaml is open whatever ufw says. That is
+# why deploy/compose.yaml publishes only Caddy's 80/443, and Grafana on the
+# loopback address.
+
+- name: Deny inbound by default
+  community.general.ufw:
+    default: deny
+    direction: incoming
+
+- name: Allow outbound
+  community.general.ufw:
+    default: allow
+    direction: outgoing
+
+- name: SSH, rate limited
+  community.general.ufw:
+    rule: limit
+    port: "{{ ssh_port }}"
+    proto: tcp
+
+- name: HTTP and HTTPS
+  community.general.ufw:
+    rule: allow
+    port: "{{ item.port }}"
+    proto: "{{ item.proto }}"
+  loop:
+    - { port: "80", proto: tcp }
+    - { port: "443", proto: tcp }
+    # HTTP/3
+    - { port: "443", proto: udp }
+
+- name: Firewall on
+  community.general.ufw:
+    state: enabled
