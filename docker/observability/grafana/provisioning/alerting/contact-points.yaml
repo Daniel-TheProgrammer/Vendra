@@ -1,0 +1,41 @@
+# Where alerts go: one contact point with two receivers, so every alert
+# reaches both the on-call mailbox and the Slack channel.
+#
+#   ALERT_EMAIL              one or more addresses, separated by ";"
+#   ALERT_SLACK_WEBHOOK_URL  a Slack incoming-webhook URL
+#
+# Both come from the environment (compose.yaml), never from this file.
+# Email is sent through GF_SMTP_* (Mailpit locally).
+
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: vendra-on-call
+    receivers:
+      - uid: vendra-on-call-email
+        type: email
+        settings:
+          addresses: ${ALERT_EMAIL}
+          singleEmail: true
+      - uid: vendra-on-call-slack
+        type: slack
+        settings:
+          url: ${ALERT_SLACK_WEBHOOK_URL}
+          title: '{{ template "default.title" . }}'
+          text: '{{ range .Alerts }}{{ .Annotations.summary }}{{ "\n" }}{{ .Annotations.description }}{{ "\n" }}Runbook: {{ .Annotations.runbook_url }}{{ "\n" }}{{ end }}'
+
+policies:
+  - orgId: 1
+    receiver: vendra-on-call
+    group_by: [alertname]
+    group_wait: 30s
+    group_interval: 5m
+    # A critical alert that is still firing is repeated hourly; a warning,
+    # once a working day.
+    repeat_interval: 8h
+    routes:
+      - receiver: vendra-on-call
+        object_matchers:
+          - [severity, "=", critical]
+        repeat_interval: 1h

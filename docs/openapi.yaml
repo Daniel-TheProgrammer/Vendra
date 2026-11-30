@@ -16169,6 +16169,170 @@ paths:
       security:
         -
           bearerAuth: []
+  /v1/me/features:
+    get:
+      operationId: v1.me.features
+      summary: "List the current tenant's feature flags"
+      description: |-
+        The feature flags of the current tenant: every flag, on or off, so a
+        client can decide what to offer without probing for 404s
+      tags:
+        - 'v1 · Tenancy'
+      responses:
+        '200':
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      api_v2:
+                        type: boolean
+                      reporting_cache:
+                        type: boolean
+                    required:
+                      - api_v2
+                      - reporting_cache
+                required:
+                  - data
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            RateLimit-Limit:
+              $ref: '#/components/headers/RateLimit-Limit'
+            RateLimit-Remaining:
+              $ref: '#/components/headers/RateLimit-Remaining'
+            RateLimit-Reset:
+              $ref: '#/components/headers/RateLimit-Reset'
+        '304':
+          description: 'Not modified: the representation still matches the ETag sent in If-None-Match.'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                unauthenticated:
+                  $ref: '#/components/examples/unauthenticated'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                tenant-suspended:
+                  $ref: '#/components/examples/tenant-suspended'
+        '406':
+          description: 'Not Acceptable'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                not-acceptable:
+                  $ref: '#/components/examples/not-acceptable'
+        '429':
+          description: 'Too Many Requests'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                rate-limited:
+                  $ref: '#/components/examples/rate-limited'
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/Retry-After'
+      security:
+        -
+          bearerAuth: []
+  /v2/me/features:
+    get:
+      operationId: v2.me.features
+      summary: "List the current tenant's feature flags"
+      description: |-
+        The feature flags of the current tenant: every flag, on or off, so a
+        client can decide what to offer without probing for 404s
+      tags:
+        - 'v2 · Tenancy'
+      responses:
+        '200':
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      api_v2:
+                        type: boolean
+                      reporting_cache:
+                        type: boolean
+                    required:
+                      - api_v2
+                      - reporting_cache
+                required:
+                  - data
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            RateLimit-Limit:
+              $ref: '#/components/headers/RateLimit-Limit'
+            RateLimit-Remaining:
+              $ref: '#/components/headers/RateLimit-Remaining'
+            RateLimit-Reset:
+              $ref: '#/components/headers/RateLimit-Reset'
+        '304':
+          description: 'Not modified: the representation still matches the ETag sent in If-None-Match.'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                unauthenticated:
+                  $ref: '#/components/examples/unauthenticated'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                tenant-suspended:
+                  $ref: '#/components/examples/tenant-suspended'
+        '406':
+          description: 'Not Acceptable'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                not-acceptable:
+                  $ref: '#/components/examples/not-acceptable'
+        '429':
+          description: 'Too Many Requests'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                rate-limited:
+                  $ref: '#/components/examples/rate-limited'
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/Retry-After'
+      security:
+        -
+          bearerAuth: []
   '/v1/variants/{variant}/stock':
     get:
       operationId: v1.variants.stock.show

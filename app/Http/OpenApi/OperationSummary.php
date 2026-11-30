@@ -41,6 +41,7 @@ final class OperationSummary
         'invitations.accept' => 'Accept an invitation',
         'roles.index' => 'List roles and their permissions',
         'tenant.show' => 'Get the current tenant',
+        'me.features' => 'List the current tenant\'s feature flags',
 
         'products.archive' => 'Archive a product',
         'products.import' => 'Import products from CSV',

@@ -6,6 +6,7 @@ namespace App\Modules\Payments\Infrastructure\Listeners;
 
 use App\Modules\Orders\Domain\Events\OrderCancelled;
 use App\Modules\Payments\Application\Actions\CancelOpenPayments;
+use App\Shared\Infrastructure\Queue\QueueName;
 use App\Shared\Tenancy\TenantContext;
 use Illuminate\Contracts\Queue\ShouldQueue;
 
@@ -17,6 +18,8 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 final class ReleasePaymentsOfCancelledOrder implements ShouldQueue
 {
     public bool $afterCommit = true;
+
+    public string $queue = QueueName::CRITICAL;
 
     public int $tries = 5;
 

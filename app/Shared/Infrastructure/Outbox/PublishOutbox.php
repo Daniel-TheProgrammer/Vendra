@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Shared\Infrastructure\Outbox;
 
+use App\Shared\Infrastructure\Queue\QueueName;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -19,6 +20,11 @@ final class PublishOutbox implements ShouldQueue
     use Queueable;
 
     public int $tries = 1;
+
+    public function __construct()
+    {
+        $this->onQueue(QueueName::CRITICAL);
+    }
 
     public function handle(OutboxRelay $relay): void
     {

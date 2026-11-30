@@ -100,14 +100,30 @@ final class OperationalSnapshotTest extends TestCase
         Queue::pushOn('bulk-exports', new RecordsItsContext);
 
         self::assertSame(
-            ['queue_depth_default' => 1, 'queue_depth_bulk_exports' => 2],
+            ['default' => 1, 'bulk-exports' => 2],
             $this->app->make(OperationalSnapshot::class)->queueDepths(),
+        );
+    }
+
+    #[Test]
+    public function a_queues_lag_is_how_long_its_oldest_waiting_job_has_waited(): void
+    {
+        config(['queue.default' => 'database', 'observability.queues' => ['default', 'webhooks']]);
+        Queue::pushOn('default', new RecordsItsContext);
+        $this->travel(40)->seconds();
+        Queue::pushOn('default', new RecordsItsContext);
+        $this->travel(5)->seconds();
+
+        self::assertSame(
+            ['default' => 45, 'webhooks' => 0],
+            $this->app->make(OperationalSnapshot::class)->queueLags(),
         );
     }
 
     #[Test]
     public function the_command_logs_one_line_with_every_level(): void
     {
+        config(['observability.queues' => ['default']]);
         DB::table('outbox_messages')->delete();
         $this->outboxMessage(recordedSecondsAgo: 45);
         $this->app->make(FailedJobProviderInterface::class)->log('redis', 'default', '{"uuid":"'.Str::uuid().'"}', new RuntimeException('boom'));
@@ -116,6 +132,7 @@ final class OperationalSnapshotTest extends TestCase
 
         self::assertSame([[
             'queue_depth_default' => 0,
+            'queue_lag_seconds_default' => 0,
             'failed_jobs' => 1,
             'outbox_pending' => 1,
             'outbox_lag_seconds' => 45,

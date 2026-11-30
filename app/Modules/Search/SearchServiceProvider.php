@@ -18,10 +18,12 @@ use App\Modules\Search\Application\Engine\SearchEngine;
 use App\Modules\Search\Console\ConfigureIndexesCommand;
 use App\Modules\Search\Console\RebuildIndexCommand;
 use App\Modules\Search\Infrastructure\Listeners\IndexChangedEntities;
+use App\Modules\Search\Infrastructure\Meilisearch\MeilisearchCheck;
 use App\Modules\Search\Infrastructure\Meilisearch\MeilisearchEngine;
 use App\Modules\Search\Infrastructure\Meilisearch\TenantTokens;
 use App\Modules\Search\Infrastructure\Memory\InMemorySearchEngine;
 use App\Shared\Application\Clock\Clock;
+use App\Shared\Infrastructure\Health\HealthCheck;
 use App\Shared\Infrastructure\Module\ModuleServiceProvider;
 use GuzzleHttp\Client as GuzzleClient;
 use Illuminate\Contracts\Cache\Repository as Cache;
@@ -62,6 +64,10 @@ final class SearchServiceProvider extends ModuleServiceProvider
         });
 
         $this->app->singleton(InMemorySearchEngine::class);
+
+        if ($this->app->make(Config::class)->get('search.engine') === 'meilisearch') {
+            $this->app->tag(MeilisearchCheck::class, HealthCheck::TAG);
+        }
 
         $this->app->singleton(self::HTTP_CLIENT, static function (Application $app): GuzzleClient {
             $timeout = $app->make(Config::class)->integer('search.meilisearch.timeout_seconds', 5);

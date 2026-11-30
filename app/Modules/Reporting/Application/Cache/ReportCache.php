@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace App\Modules\Reporting\Application\Cache;
 
+use App\Shared\Infrastructure\Features\Feature;
+use App\Shared\Infrastructure\Features\TenantFeatures;
 use Closure;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Contracts\Config\Repository as Config;
 
 /**
- * Report responses, cached per tenant for a few minutes.
+ * Report responses, cached per tenant for a few minutes, for the tenants
+ * that have the reporting_cache feature; for the others every report is
+ * computed when asked for.
  *
  * Every key carries the tenant and the tenant's current generation. Busting
  * a tenant's reports increments the generation: every key it had is out of
@@ -21,6 +25,7 @@ final readonly class ReportCache
     public function __construct(
         private Cache $cache,
         private Config $config,
+        private TenantFeatures $features,
     ) {}
 
     /**
@@ -32,6 +37,10 @@ final readonly class ReportCache
      */
     public function remember(string $tenantId, string $report, array $parameters, Closure $compute): mixed
     {
+        if (! $this->features->active($tenantId, Feature::ReportingCache)) {
+            return $compute();
+        }
+
         ksort($parameters);
         $key = sprintf(
             'reports:%s:%d:%s:%s',

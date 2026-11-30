@@ -11,6 +11,7 @@ use App\Shared\Application\Event\EventRecorder;
 use App\Shared\Application\Transaction\DatabaseTransactionRunner;
 use App\Shared\Application\Transaction\TransactionRunner;
 use App\Shared\Infrastructure\Audit\DatabaseAuditTrail;
+use App\Shared\Infrastructure\Features\Feature;
 use App\Shared\Infrastructure\Http\Idempotency\PruneIdempotencyKeys;
 use App\Shared\Infrastructure\Outbox\EventRegistry;
 use App\Shared\Infrastructure\Outbox\OutboxRecorder;
@@ -32,6 +33,7 @@ use Illuminate\Database\Events\ConnectionEstablished;
 use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Pennant\Feature as Pennant;
 
 final class SharedServiceProvider extends ServiceProvider
 {
@@ -63,6 +65,11 @@ final class SharedServiceProvider extends ServiceProvider
     public function boot(Dispatcher $events): void
     {
         BlueprintMacros::register();
+
+        // What a tenant gets before anyone decides otherwise (config pennant.defaults).
+        foreach (Feature::cases() as $feature) {
+            Pennant::define($feature->value, fn (): bool => $this->app->make('config')->boolean('pennant.defaults.'.$feature->value));
+        }
 
         if ($this->app->runningInConsole()) {
             $this->commands([PruneIdempotencyKeys::class, RelayOutboxCommand::class, PruneOutboxCommand::class]);

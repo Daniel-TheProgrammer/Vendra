@@ -6,6 +6,7 @@ namespace App\Modules\Webhooks\Infrastructure\Jobs;
 
 use App\Modules\Webhooks\Application\Delivery\AttemptDelivery;
 use App\Modules\Webhooks\Infrastructure\Models\WebhookDelivery;
+use App\Shared\Infrastructure\Queue\QueueName;
 use App\Shared\Tenancy\TenantContext;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -28,7 +29,9 @@ final class DeliverWebhook implements ShouldQueue
     public function __construct(
         public readonly string $deliveryId,
         public readonly string $tenantId,
-    ) {}
+    ) {
+        $this->onQueue(QueueName::WEBHOOKS);
+    }
 
     public function handle(TenantContext $tenant, AttemptDelivery $attempt): void
     {
