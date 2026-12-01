@@ -88,11 +88,18 @@ final class IdentityServiceProvider extends ModuleServiceProvider
 
     private function configureRateLimits(): void
     {
-        RateLimiter::for('login', function (Request $request): Limit {
-            $perMinute = config('identity.login_attempts_per_minute', 5);
+        RateLimiter::for('login', function (Request $request): array {
+            $config = $this->app->make('config');
             $email = mb_strtolower(trim($request->string('email')->value()));
 
-            return Limit::perMinute(is_numeric($perMinute) ? (int) $perMinute : 5)->by($email.'|'.$request->ip());
+            return [
+                // One address guessed from one place.
+                Limit::perMinute($config->integer('identity.login_attempts_per_minute', 5))->by('pair:'.$email.'|'.$request->ip()),
+                // One address guessed from many places: the account is locked
+                // for the rest of the window, whoever asks. Temporary, so an
+                // attacker can delay a user but not shut them out for good.
+                Limit::perMinutes($config->integer('identity.login_lockout_minutes', 15), $config->integer('identity.login_attempts_per_account', 20))->by('account:'.$email),
+            ];
         });
 
         RateLimiter::for('auth', static fn (Request $request): Limit => Limit::perMinute(10)->by((string) $request->ip()));

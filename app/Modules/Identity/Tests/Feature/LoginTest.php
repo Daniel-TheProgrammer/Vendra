@@ -131,4 +131,33 @@ final class LoginTest extends TestCase
             ->assertHeader('Retry-After')
             ->assertJsonPath('type', 'urn:problem-type:rate-limited');
     }
+
+    #[Test]
+    public function an_account_guessed_at_from_many_addresses_is_locked_for_a_while(): void
+    {
+        config(['identity.login_attempts_per_account' => 20, 'identity.login_lockout_minutes' => 15]);
+
+        for ($i = 1; $i <= 20; $i++) {
+            $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.$i])
+                ->postJson('/api/v1/auth/login', $this->credentials(['password' => 'wrong-password-'.$i]))
+                ->assertUnauthorized();
+        }
+
+        // Even the right password, from an address never seen before.
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.7'])
+            ->postJson('/api/v1/auth/login', $this->credentials())
+            ->assertTooManyRequests()
+            ->assertHeader('Retry-After');
+
+        // Other accounts are untouched.
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.7'])
+            ->postJson('/api/v1/auth/login', ['email' => 'someone-else@example.com', 'password' => 'irrelevant-password'])
+            ->assertUnauthorized();
+
+        // The lock lifts when the window ends.
+        $this->travel(16)->minutes();
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.7'])
+            ->postJson('/api/v1/auth/login', $this->credentials())
+            ->assertOk();
+    }
 }

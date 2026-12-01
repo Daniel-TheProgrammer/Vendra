@@ -20,6 +20,11 @@ return [
      */
     'login_attempts_per_minute' => (int) env('IDENTITY_LOGIN_ATTEMPTS_PER_MINUTE', 5),
 
+    // Attempts on one account, from anywhere, before it is locked for the rest
+    // of the window: guessing from many addresses is still guessing.
+    'login_attempts_per_account' => (int) env('IDENTITY_LOGIN_ATTEMPTS_PER_ACCOUNT', 20),
+    'login_lockout_minutes' => (int) env('IDENTITY_LOGIN_LOCKOUT_MINUTES', 15),
+
     'api_keys' => [
 
         /*
