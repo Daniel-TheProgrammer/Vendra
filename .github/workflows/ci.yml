@@ -222,10 +222,24 @@ jobs:
           path: vendra.postman_collection.json
           retention-days: 30
 
+  secrets:
+    name: Secrets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Every commit, not only the last: a secret removed later is still leaked.
+          fetch-depth: 0
+
+      - name: Gitleaks (full history)
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo zricethezav/gitleaks:v8.21.2 \
+            git --no-banner --redact --config .gitleaks.toml --exit-code 1 .
+
   build:
     name: Docker image
     runs-on: ubuntu-latest
-    needs: [lint, static, test, openapi]
+    needs: [lint, static, test, openapi, secrets]
 
     permissions:
       contents: read
