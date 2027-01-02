@@ -1,0 +1,247 @@
+# Alert rules, provisioned: edit here, not in the Grafana UI.
+#
+# Every rule is a LogQL query over the JSON log lines (docs/observability.md)
+# reduced to one number, compared with a threshold. A rule with no data is
+# OK on purpose (no requests means no error rate), except where silence is
+# itself the failure: the snapshot rule below fires when ops:snapshot stops.
+#
+# Each rule links the runbook to follow (docs/runbooks).
+
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: vendra
+    folder: Vendra
+    interval: 1m
+    rules:
+      - uid: vendra-error-rate
+        title: API error rate
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ printf \"%.1f\" $values.A.Value }}% of requests failed with a 5xx over the last 5 minutes."
+          description: "Threshold 2%. Start with the Errors panel of the Vendra overview dashboard and GET /health."
+          runbook_url: https://github.com/Daniel-TheProgrammer/Vendra/blob/main/docs/runbooks/README.md
+        data:
+          - refId: A
+            datasourceUid: loki
+            queryType: instant
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              refId: A
+              queryType: instant
+              editorMode: code
+              expr: >-
+                100 * (sum(rate({service_name="app"} |= "http.request" | json | message="http.request" | context_status >= 500 [5m])) or vector(0))
+                / sum(rate({service_name="app"} |= "http.request" | json | message="http.request" [5m]))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [2] }
+
+      - uid: vendra-queue-lag
+        title: Queue lag
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: "The oldest waiting job has waited {{ printf \"%.0f\" $values.A.Value }} s."
+          description: "Threshold 300 s on any queue, for 5 minutes. Workers are down, failing or outnumbered."
+          runbook_url: https://github.com/Daniel-TheProgrammer/Vendra/blob/main/docs/runbooks/queue-backlog.md
+        data:
+          - refId: A
+            datasourceUid: loki
+            queryType: instant
+            relativeTimeRange: { from: 180, to: 0 }
+            model:
+              refId: A
+              queryType: instant
+              editorMode: code
+              expr: >-
+                max(
+                  max_over_time({service_name="scheduler"} |= "ops.snapshot" | json | message="ops.snapshot" | unwrap context_queue_lag_seconds_critical | __error__="" [3m])
+                  or max_over_time({service_name="scheduler"} |= "ops.snapshot" | json | message="ops.snapshot" | unwrap context_queue_lag_seconds_default | __error__="" [3m])
+                  or max_over_time({service_name="scheduler"} |= "ops.snapshot" | json | message="ops.snapshot" | unwrap context_queue_lag_seconds_webhooks | __error__="" [3m])
+                  or max_over_time({service_name="scheduler"} |= "ops.snapshot" | json | message="ops.snapshot" | unwrap context_queue_lag_seconds_reports | __error__="" [3m])
+                )
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [300] }
+
+      - uid: vendra-outbox-lag
+        title: Outbox lag
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: "The oldest unpublished domain event has waited {{ printf \"%.0f\" $values.A.Value }} s."
+          description: "Threshold 300 s for 5 minutes. Webhooks, search and reports are not being updated."
+          runbook_url: https://github.com/Daniel-TheProgrammer/Vendra/blob/main/docs/runbooks/stuck-outbox.md
+        data:
+          - refId: A
+            datasourceUid: loki
+            queryType: instant
+            relativeTimeRange: { from: 180, to: 0 }
+            model:
+              refId: A
+              queryType: instant
+              editorMode: code
+              expr: >-
+                max(max_over_time({service_name="scheduler"} |= "ops.snapshot" | json | message="ops.snapshot" | unwrap context_outbox_lag_seconds | __error__="" [3m]))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [300] }
+
+      - uid: vendra-ledger-drift
+        title: Ledger reconciliation drift
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: "ledger:reconcile found {{ printf \"%.0f\" $values.A.Value }} account(s) whose balance disagrees with its journal."
+          description: "Any drift is an incident: money is misstated. The log line names the account and both balances."
+          runbook_url: https://github.com/Daniel-TheProgrammer/Vendra/blob/main/docs/runbooks/README.md
+        data:
+          - refId: A
+            datasourceUid: loki
+            queryType: instant
+            relativeTimeRange: { from: 86400, to: 0 }
+            model:
+              refId: A
+              queryType: instant
+              editorMode: code
+              expr: >-
+                sum(count_over_time({service_name=~".+"} |= "Ledger balance drift" | json | message="Ledger balance drift" [24h])) or vector(0)
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: vendra-webhook-dead-letters
+        title: Webhook dead-letter growth
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ printf \"%.0f\" $values.A.Value }} webhook deliveries were given up on in the last hour."
+          description: "Threshold 10 an hour. One receiver being down is its owner's problem (the subscription pauses itself); many at once is ours."
+          runbook_url: https://github.com/Daniel-TheProgrammer/Vendra/blob/main/docs/runbooks/queue-backlog.md
+        data:
+          - refId: A
+            datasourceUid: loki
+            queryType: instant
+            relativeTimeRange: { from: 3600, to: 0 }
+            model:
+              refId: A
+              queryType: instant
+              editorMode: code
+              expr: >-
+                sum(count_over_time({service_name=~".+"} |= "webhook.delivery" | json | message="webhook.delivery" | context_status="dead" [1h])) or vector(0)
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [10] }
+
+      - uid: vendra-failed-jobs
+        title: Jobs failing
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ printf \"%.0f\" $values.A.Value }} jobs failed for good in the last 15 minutes."
+          description: "Threshold 5. Horizon lists them with their exceptions."
+          runbook_url: https://github.com/Daniel-TheProgrammer/Vendra/blob/main/docs/runbooks/queue-backlog.md
+        data:
+          - refId: A
+            datasourceUid: loki
+            queryType: instant
+            relativeTimeRange: { from: 900, to: 0 }
+            model:
+              refId: A
+              queryType: instant
+              editorMode: code
+              expr: >-
+                sum(count_over_time({service_name=~".+"} |= "queue.job_failed" | json | message="queue.job_failed" [15m])) or vector(0)
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [5] }
+
+      # The level rules above read ops.snapshot; if it stops, they go quiet.
+      - uid: vendra-snapshot-missing
+        title: Operations snapshot missing
+        condition: B
+        for: 5m
+        noDataState: Alerting
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: "No ops.snapshot line for 5 minutes: the scheduler is down, so the queue and outbox alerts are blind."
+          description: "docker compose ps scheduler; docker compose logs --tail 50 scheduler. Nightly reconciliation and pruning are not running either."
+          runbook_url: https://github.com/Daniel-TheProgrammer/Vendra/blob/main/docs/runbooks/README.md
+        data:
+          - refId: A
+            datasourceUid: loki
+            queryType: instant
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              refId: A
+              queryType: instant
+              editorMode: code
+              expr: >-
+                sum(count_over_time({service_name="scheduler"} |= "ops.snapshot" | json | message="ops.snapshot" [5m])) or vector(0)
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }

@@ -1,23 +1,38 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
-    "name": "laravel/laravel",
+    "name": "vendra/api",
     "type": "project",
-    "description": "The skeleton application for the Laravel framework.",
+    "description": "Vendra: multi-tenant commerce and billing platform API.",
     "keywords": ["laravel", "framework"],
     "license": "MIT",
     "require": {
         "php": "^8.2",
         "laravel/framework": "^12.0",
-        "laravel/tinker": "^2.10.1"
+        "laravel/horizon": "^5.52",
+        "laravel/pennant": "^1.28",
+        "laravel/sanctum": "^4.5",
+        "laravel/tinker": "^2.10.1",
+        "league/flysystem-aws-s3-v3": "^3.29",
+        "meilisearch/meilisearch-php": "^1.17",
+        "open-telemetry/exporter-otlp": "^1.6",
+        "open-telemetry/opentelemetry-auto-guzzle": "^1.5",
+        "open-telemetry/opentelemetry-auto-laravel": "^1.11",
+        "open-telemetry/opentelemetry-auto-pdo": "^0.6.0",
+        "open-telemetry/sdk": "^1.18"
     },
     "require-dev": {
+        "dedoc/scramble": "^0.13",
+        "deptrac/deptrac": "^4.7",
         "fakerphp/faker": "^1.23",
+        "hotmeteor/spectator": "^2.3",
+        "larastan/larastan": "^3.15",
         "laravel/pail": "^1.2.2",
         "laravel/pint": "^1.24",
-        "laravel/sail": "^1.41",
         "mockery/mockery": "^1.6",
         "nunomaduro/collision": "^8.6",
-        "phpunit/phpunit": "^11.5.50"
+        "phpunit/phpunit": "^11.5.50",
+        "rector/rector": "^2.8",
+        "symfony/yaml": "^7.4"
     },
     "autoload": {
         "psr-4": {
@@ -37,12 +52,20 @@
             "@php -r \"file_exists('.env') || copy('.env.example', '.env');\"",
             "@php artisan key:generate",
             "@php artisan migrate --force",
-            "npm install",
-            "npm run build"
+            "@hooks:install"
         ],
-        "dev": [
-            "Composer\\Config::disableProcessTimeout",
-            "npx concurrently -c \"#93c5fd,#c4b5fd,#fb7185,#fdba74\" \"php artisan serve\" \"php artisan queue:listen --tries=1 --timeout=0\" \"php artisan pail --timeout=0\" \"npm run dev\" --names=server,queue,logs,vite --kill-others"
+        "hooks:install": "git config core.hooksPath .githooks",
+        "lint": "pint --test",
+        "lint:fix": "pint",
+        "stan": "phpstan analyse --no-progress --memory-limit=1G",
+        "rector": "rector process --dry-run --no-progress-bar",
+        "rector:fix": "rector process --no-progress-bar",
+        "deptrac": "deptrac analyse --no-progress",
+        "check": [
+            "@lint",
+            "@stan",
+            "@rector",
+            "@deptrac"
         ],
         "test": [
             "@php artisan config:clear --ansi",
@@ -78,7 +101,8 @@
         "sort-packages": true,
         "allow-plugins": {
             "pestphp/pest-plugin": true,
-            "php-http/discovery": true
+            "php-http/discovery": true,
+            "tbachert/spi": true
         }
     },
     "minimum-stability": "stable",

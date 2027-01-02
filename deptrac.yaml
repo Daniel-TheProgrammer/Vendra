@@ -1,0 +1,169 @@
+# Module boundary rules for the modular monolith.
+#
+# Every module exposes a public surface and keeps the rest internal. A module may
+# only reach another module through that public surface, never through its
+# Eloquent models, repositories, controllers or console commands.
+#
+# Layers per module:
+#   <Module>Api       app/Modules/<Module>/Application/**  (actions, queries, DTOs)
+#                     app/Modules/<Module>/Domain/**       (enums, value objects, events, exceptions)
+#   <Module>Internal  everything else: Infrastructure, Http, Console, Database
+#
+# Rules:
+#   *Internal -> Shared, own Api, any other module's Api
+#   *Api      -> Shared, own Internal, any other module's Api
+#   Http      -> Shared plus the Api of the modules that own cross-cutting concerns
+#   Shared    -> Shared only (never depends on a module)
+
+deptrac:
+  paths:
+    - ./app
+
+  cache_file: ./storage/framework/deptrac.cache
+
+  exclude_files:
+    - '#.*Test\.php$#'
+
+  layers:
+    - name: Shared
+      collectors:
+        - type: directory
+          value: app/Shared/.*
+
+    - name: Http
+      collectors:
+        - type: directory
+          value: app/Http/.*
+
+    - name: TenancyApi
+      collectors:
+        - { type: directory, value: 'app/Modules/Tenancy/(Application|Domain)/.*' }
+    - name: TenancyInternal
+      collectors:
+        - type: bool
+          must:
+            - { type: directory, value: 'app/Modules/Tenancy/.*' }
+          must_not:
+            - { type: directory, value: 'app/Modules/Tenancy/(Application|Domain)/.*' }
+
+    - name: IdentityApi
+      collectors:
+        - { type: directory, value: 'app/Modules/Identity/(Application|Domain)/.*' }
+    - name: IdentityInternal
+      collectors:
+        - type: bool
+          must:
+            - { type: directory, value: 'app/Modules/Identity/.*' }
+          must_not:
+            - { type: directory, value: 'app/Modules/Identity/(Application|Domain)/.*' }
+
+    - name: CatalogApi
+      collectors:
+        - { type: directory, value: 'app/Modules/Catalog/(Application|Domain)/.*' }
+    - name: CatalogInternal
+      collectors:
+        - type: bool
+          must:
+            - { type: directory, value: 'app/Modules/Catalog/.*' }
+          must_not:
+            - { type: directory, value: 'app/Modules/Catalog/(Application|Domain)/.*' }
+
+    - name: OrdersApi
+      collectors:
+        - { type: directory, value: 'app/Modules/Orders/(Application|Domain)/.*' }
+    - name: OrdersInternal
+      collectors:
+        - type: bool
+          must:
+            - { type: directory, value: 'app/Modules/Orders/.*' }
+          must_not:
+            - { type: directory, value: 'app/Modules/Orders/(Application|Domain)/.*' }
+
+    - name: LedgerApi
+      collectors:
+        - { type: directory, value: 'app/Modules/Ledger/(Application|Domain)/.*' }
+    - name: LedgerInternal
+      collectors:
+        - type: bool
+          must:
+            - { type: directory, value: 'app/Modules/Ledger/.*' }
+          must_not:
+            - { type: directory, value: 'app/Modules/Ledger/(Application|Domain)/.*' }
+
+    - name: PaymentsApi
+      collectors:
+        - { type: directory, value: 'app/Modules/Payments/(Application|Domain)/.*' }
+    - name: PaymentsInternal
+      collectors:
+        - type: bool
+          must:
+            - { type: directory, value: 'app/Modules/Payments/.*' }
+          must_not:
+            - { type: directory, value: 'app/Modules/Payments/(Application|Domain)/.*' }
+
+    - name: WebhooksApi
+      collectors:
+        - { type: directory, value: 'app/Modules/Webhooks/(Application|Domain)/.*' }
+    - name: WebhooksInternal
+      collectors:
+        - type: bool
+          must:
+            - { type: directory, value: 'app/Modules/Webhooks/.*' }
+          must_not:
+            - { type: directory, value: 'app/Modules/Webhooks/(Application|Domain)/.*' }
+
+    - name: SearchApi
+      collectors:
+        - { type: directory, value: 'app/Modules/Search/(Application|Domain)/.*' }
+    - name: SearchInternal
+      collectors:
+        - type: bool
+          must:
+            - { type: directory, value: 'app/Modules/Search/.*' }
+          must_not:
+            - { type: directory, value: 'app/Modules/Search/(Application|Domain)/.*' }
+
+    - name: ReportingApi
+      collectors:
+        - { type: directory, value: 'app/Modules/Reporting/(Application|Domain)/.*' }
+    - name: ReportingInternal
+      collectors:
+        - type: bool
+          must:
+            - { type: directory, value: 'app/Modules/Reporting/.*' }
+          must_not:
+            - { type: directory, value: 'app/Modules/Reporting/(Application|Domain)/.*' }
+
+  ruleset:
+    Shared: []
+    Http: [Shared, TenancyApi, IdentityApi]
+
+    TenancyInternal:   [Shared, TenancyApi, IdentityApi, CatalogApi, OrdersApi, LedgerApi, PaymentsApi, WebhooksApi, SearchApi, ReportingApi]
+    TenancyApi:        [Shared, TenancyInternal, IdentityApi, CatalogApi, OrdersApi, LedgerApi, PaymentsApi, WebhooksApi, SearchApi, ReportingApi]
+
+    IdentityInternal:  [Shared, IdentityApi, TenancyApi, CatalogApi, OrdersApi, LedgerApi, PaymentsApi, WebhooksApi, SearchApi, ReportingApi]
+    IdentityApi:       [Shared, IdentityInternal, TenancyApi, CatalogApi, OrdersApi, LedgerApi, PaymentsApi, WebhooksApi, SearchApi, ReportingApi]
+
+    CatalogInternal:   [Shared, CatalogApi, TenancyApi, IdentityApi, OrdersApi, LedgerApi, PaymentsApi, WebhooksApi, SearchApi, ReportingApi]
+    CatalogApi:        [Shared, CatalogInternal, TenancyApi, IdentityApi, OrdersApi, LedgerApi, PaymentsApi, WebhooksApi, SearchApi, ReportingApi]
+
+    OrdersInternal:    [Shared, OrdersApi, TenancyApi, IdentityApi, CatalogApi, LedgerApi, PaymentsApi, WebhooksApi, SearchApi, ReportingApi]
+    OrdersApi:         [Shared, OrdersInternal, TenancyApi, IdentityApi, CatalogApi, LedgerApi, PaymentsApi, WebhooksApi, SearchApi, ReportingApi]
+
+    LedgerInternal:    [Shared, LedgerApi, TenancyApi, IdentityApi, CatalogApi, OrdersApi, PaymentsApi, WebhooksApi, SearchApi, ReportingApi]
+    LedgerApi:         [Shared, LedgerInternal, TenancyApi, IdentityApi, CatalogApi, OrdersApi, PaymentsApi, WebhooksApi, SearchApi, ReportingApi]
+
+    PaymentsInternal:  [Shared, PaymentsApi, TenancyApi, IdentityApi, CatalogApi, OrdersApi, LedgerApi, WebhooksApi, SearchApi, ReportingApi]
+    PaymentsApi:       [Shared, PaymentsInternal, TenancyApi, IdentityApi, CatalogApi, OrdersApi, LedgerApi, WebhooksApi, SearchApi, ReportingApi]
+
+    WebhooksInternal:  [Shared, WebhooksApi, TenancyApi, IdentityApi, CatalogApi, OrdersApi, LedgerApi, PaymentsApi, SearchApi, ReportingApi]
+    WebhooksApi:       [Shared, WebhooksInternal, TenancyApi, IdentityApi, CatalogApi, OrdersApi, LedgerApi, PaymentsApi, SearchApi, ReportingApi]
+
+    SearchInternal:    [Shared, SearchApi, TenancyApi, IdentityApi, CatalogApi, OrdersApi, LedgerApi, PaymentsApi, WebhooksApi, ReportingApi]
+    SearchApi:         [Shared, SearchInternal, TenancyApi, IdentityApi, CatalogApi, OrdersApi, LedgerApi, PaymentsApi, WebhooksApi, ReportingApi]
+
+    ReportingInternal: [Shared, ReportingApi, TenancyApi, IdentityApi, CatalogApi, OrdersApi, LedgerApi, PaymentsApi, WebhooksApi, SearchApi]
+    ReportingApi:      [Shared, ReportingInternal, TenancyApi, IdentityApi, CatalogApi, OrdersApi, LedgerApi, PaymentsApi, WebhooksApi, SearchApi]
+
+  # PHP built-in classes are not part of the layer model.
+  ignore_uncovered_internal_classes: true

@@ -17,8 +17,17 @@
 /public/hot
 /public/storage
 /storage/*.key
+/storage/framework/deptrac.cache
+/storage/framework/phpstan
+/storage/framework/rector
 /storage/pail
 /vendor
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+# Local-only documents (the build roadmap lives outside the repo)
+/docs/*.pdf
+
+# Ansible: the real hosts and keys stay out of the repository.
+/infra/ansible/inventory.yml

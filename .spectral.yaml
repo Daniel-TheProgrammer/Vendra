@@ -1,0 +1,58 @@
+# Lint rules for docs/openapi.yaml (CI job "OpenAPI"). Run locally with:
+#   npx @stoplight/spectral-cli@6.17.1 lint docs/openapi.yaml
+#
+# On top of the standard OpenAPI rules: every operation has an id, documents
+# at least one 4xx, describes every error as Problem Details, and gives an
+# example for every problem; examples must match their schemas.
+extends: ["spectral:oas"]
+
+rules:
+  operation-operationId: error
+  operation-operationId-unique: error
+  operation-tags: error
+  oas3-valid-media-example: error
+  oas3-valid-schema-example: error
+
+  # Descriptions and contact details are not required on everything.
+  info-contact: off
+  operation-description: off
+
+  operation-4xx-documented:
+    description: Every operation documents the client errors it can answer with.
+    severity: error
+    given: "$.paths[*][get,put,post,patch,delete]"
+    then:
+      field: responses
+      function: schema
+      functionOptions:
+        schema:
+          type: object
+          # Some response code is a 4xx.
+          not:
+            propertyNames:
+              not:
+                pattern: "^4\\d\\d$"
+
+  errors-are-problem-details:
+    description: Every 4xx and 5xx response is application/problem+json.
+    severity: error
+    given: "$.paths[*][*].responses[?(@property.match(/^[45]/))]"
+    then:
+      field: content.application/problem+json
+      function: truthy
+
+  errors-have-examples:
+    description: Every error response carries an example of each problem it can be.
+    severity: error
+    given: "$.paths[*][*].responses[?(@property.match(/^[45]/))].content.application/problem+json"
+    then:
+      field: examples
+      function: truthy
+
+  success-responses-have-schemas:
+    description: Every JSON success response has a schema.
+    severity: error
+    given: "$.paths[*][*].responses[?(@property.match(/^2/))].content.application/json"
+    then:
+      field: schema
+      function: truthy

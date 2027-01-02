@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+#
+# bin/migration-dry-run <tag> [colour]
+#
+# Runs the tag's pending migrations against a copy of the live database and
+# reports how long they took, then drops the copy. Called by bin/deploy
+# --migration-dry-run before production deploys (ADR 0014): a migration that
+# fails, or takes long enough to hold locks, is found here and not on the
+# live schema.
+
+source "$(dirname "$0")/lib.sh"
+
+tag="${1:?usage: bin/migration-dry-run <tag> [colour]}"
+colour="${2:-$(other_colour "$(release_value LIVE_COLOUR)")}"
+
+database="$(env_value DB_DATABASE)"
+database="${database:-vendra}"
+admin="$(env_value DB_ADMIN_USERNAME)"
+admin="${admin:-postgres}"
+owner="$(env_value DB_USERNAME)"
+scratch="${database}_migration_dry_run"
+warn_after="${MIGRATION_DRY_RUN_WARN_SECONDS:-30}"
+
+psql_admin() {
+    compose exec -T postgres psql -v ON_ERROR_STOP=1 -U "$admin" -d postgres "$@"
+}
+
+cleanup() {
+    psql_admin -c "DROP DATABASE IF EXISTS \"$scratch\" WITH (FORCE)" > /dev/null || true
+}
+trap cleanup EXIT
+
+log "copying $database to $scratch"
+copy_started="$(date +%s)"
+psql_admin -c "DROP DATABASE IF EXISTS \"$scratch\" WITH (FORCE)" -c "CREATE DATABASE \"$scratch\" OWNER \"$owner\"" > /dev/null
+compose exec -T postgres sh -c \
+    "pg_dump -U '$admin' -Fc '$database' | pg_restore -U '$admin' -d '$scratch' --no-owner --role='$owner' --exit-on-error"
+log "copied in $(( $(date +%s) - copy_started ))s"
+
+compose --profile "$colour" run --rm --no-deps -T \
+    -e "DB_DATABASE=$scratch" -e "PGOPTIONS=-c lock_timeout=5s" \
+    "app-$colour" php artisan migrate:status --pending --no-interaction || true
+
+migrate_started="$(date +%s)"
+compose --profile "$colour" run --rm --no-deps -T \
+    -e "DB_DATABASE=$scratch" -e "PGOPTIONS=-c lock_timeout=5s" \
+    "app-$colour" php artisan migrate --force --no-interaction
+took=$(( $(date +%s) - migrate_started ))
+
+record "migration-dry-run $tag ok ${took}s"
+log "migrations of $tag ran on the copy in ${took}s"
+
+if (( took > warn_after )); then
+    log "WARNING: over ${warn_after}s. On the live database that is ${took}s of locks;"
+    log "split the migration or build its indexes CONCURRENTLY (ADR 0014)."
+fi

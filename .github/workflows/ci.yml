@@ -1,0 +1,341 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+    # A release tag builds the image the production deploy pulls (cd-production.yml).
+    tags: ["v*"]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PHP_VERSION: "8.3"
+  PHP_EXTENSIONS: bcmath, intl, opentelemetry, pcntl, pdo_pgsql, redis, zip
+
+jobs:
+  lint:
+    name: Code style
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: ${{ env.PHP_EXTENSIONS }}
+          coverage: none
+
+      - uses: ramsey/composer-install@v3
+        with:
+          composer-options: --prefer-dist --no-progress
+
+      - run: vendor/bin/pint --test
+
+  static:
+    name: Static analysis
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: ${{ env.PHP_EXTENSIONS }}
+          coverage: none
+
+      - uses: ramsey/composer-install@v3
+        with:
+          composer-options: --prefer-dist --no-progress
+
+      - name: Larastan
+        run: vendor/bin/phpstan analyse --no-progress --memory-limit=1G --error-format=github
+
+      - name: Rector (dry run)
+        run: vendor/bin/rector process --dry-run --no-progress-bar
+
+      - name: Deptrac
+        run: vendor/bin/deptrac analyse --no-progress
+
+      - name: Dependency audit
+        run: composer audit --no-interaction
+
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: secret
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+      # The search isolation tests run against the real engine (Phase 8).
+      meilisearch:
+        image: getmeili/meilisearch:v1.12
+        env:
+          MEILI_MASTER_KEY: ci-master-key-not-a-secret
+          MEILI_ENV: development
+          MEILI_NO_ANALYTICS: "true"
+        ports: ["7700:7700"]
+        options: >-
+          --health-cmd "curl -fsS http://127.0.0.1:7700/health"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      DB_HOST: 127.0.0.1
+      REDIS_HOST: 127.0.0.1
+      MEILISEARCH_HOST: http://127.0.0.1:7700
+      MEILISEARCH_KEY: ci-master-key-not-a-secret
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: ${{ env.PHP_EXTENSIONS }}
+          coverage: pcov
+
+      - uses: ramsey/composer-install@v3
+        with:
+          composer-options: --prefer-dist --no-progress
+
+      # Mirrors docker/postgres/init/01-roles.sh: the suite must run as a role
+      # that cannot bypass row-level security, or the isolation tests prove nothing.
+      - name: Create restricted application role and test database
+        env:
+          PGPASSWORD: secret
+        run: |
+          psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE vendra LOGIN PASSWORD 'secret' NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB;" \
+            -c "CREATE DATABASE vendra_test OWNER vendra;"
+
+      - name: Prepare environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate --no-interaction
+
+      - name: Run test suite
+        run: php artisan test --coverage-clover=coverage.xml --log-junit=junit.xml
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: |
+            coverage.xml
+            junit.xml
+          retention-days: 14
+
+  # Required status check: an API change merges only with the document that
+  # shows it (docs/api-conventions.md, "The OpenAPI document").
+  openapi:
+    name: OpenAPI document
+    runs-on: ubuntu-latest
+
+    # Response schemas follow the database columns, so the generator reads a
+    # migrated schema.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: secret
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      DB_HOST: 127.0.0.1
+      DB_DATABASE: vendra
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: ${{ env.PHP_EXTENSIONS }}
+          coverage: none
+
+      - uses: ramsey/composer-install@v3
+        with:
+          composer-options: --prefer-dist --no-progress
+
+      - name: Prepare environment and schema
+        env:
+          PGPASSWORD: secret
+        run: |
+          psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE vendra LOGIN PASSWORD 'secret' NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB;" \
+            -c "CREATE DATABASE vendra OWNER vendra;"
+          cp .env.example .env
+          php artisan key:generate --no-interaction
+          php artisan migrate --force --no-interaction
+
+      - name: Document matches the code
+        run: php artisan openapi:generate --check
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Lint (Spectral)
+        run: npx --yes @stoplight/spectral-cli@6.17.1 lint docs/openapi.yaml --ruleset .spectral.yaml --fail-severity=warn
+
+      - name: Postman collection
+        run: npx --yes openapi-to-postmanv2@6.4.3 -s docs/openapi.yaml -o vendra.postman_collection.json -p -O folderStrategy=Tags,requestParametersResolution=Example
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: postman-collection
+          path: vendra.postman_collection.json
+          retention-days: 30
+
+  secrets:
+    name: Secrets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Every commit, not only the last: a secret removed later is still leaked.
+          fetch-depth: 0
+
+      - name: Gitleaks (full history)
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo zricethezav/gitleaks:v8.21.2 \
+            git --no-banner --redact --config .gitleaks.toml --exit-code 1 .
+
+  build:
+    name: Docker image
+    runs-on: ubuntu-latest
+    needs: [lint, static, test, openapi, secrets]
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      # Image references must be lowercase; the repository name is not.
+      - name: Resolve image name
+        id: image
+        run: |
+          echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "patch-date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      # Two images, tagged alike: the application (php-fpm, workers) and the
+      # web server with the public assets. A deploy pulls both by one tag:
+      # develop-<sha> for staging, the version for production.
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.image.outputs.name }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=sha,prefix={{branch}}-,enable=${{ startsWith(github.ref, 'refs/heads/') }}
+            type=semver,pattern={{version}}
+
+      - name: Web image metadata
+        id: meta-web
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.image.outputs.name }}-web
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=sha,prefix={{branch}}-,enable=${{ startsWith(github.ref, 'refs/heads/') }}
+            type=semver,pattern={{version}}
+
+      - name: Build (prod target)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/app/Dockerfile
+          target: prod
+          pull: true
+          build-args: OS_PATCH_DATE=${{ steps.image.outputs.patch-date }}
+          load: true
+          tags: ${{ steps.image.outputs.name }}:scan
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Vulnerability scan
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ steps.image.outputs.name }}:scan
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH
+
+      - name: Login to GHCR
+        if: github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push
+        if: github.event_name == 'push'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/app/Dockerfile
+          target: prod
+          pull: true
+          build-args: OS_PATCH_DATE=${{ steps.image.outputs.patch-date }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+
+      - name: Push web image
+        if: github.event_name == 'push'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/app/Dockerfile
+          target: web
+          pull: true
+          build-args: OS_PATCH_DATE=${{ steps.image.outputs.patch-date }}
+          push: true
+          tags: ${{ steps.meta-web.outputs.tags }}
+          labels: ${{ steps.meta-web.outputs.labels }}
+          cache-from: type=gha

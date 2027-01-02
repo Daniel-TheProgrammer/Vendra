@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     /*
@@ -14,6 +16,12 @@ return [
     */
 
     'name' => env('APP_NAME', 'Laravel'),
+
+    /*
+     * Client application that renders links sent by email (password reset).
+     * The API itself has no HTML pages.
+     */
+    'frontend_url' => env('FRONTEND_URL', 'http://localhost:3000'),
 
     /*
     |--------------------------------------------------------------------------
@@ -53,6 +61,12 @@ return [
     */
 
     'url' => env('APP_URL', 'http://localhost'),
+
+    /*
+    | Load balancers in front of the app (addresses or CIDRs, comma-separated,
+    | or "*"), whose X-Forwarded-* headers are believed. Empty: none.
+    */
+    'trusted_proxies' => env('TRUSTED_PROXIES'),
 
     /*
     |--------------------------------------------------------------------------

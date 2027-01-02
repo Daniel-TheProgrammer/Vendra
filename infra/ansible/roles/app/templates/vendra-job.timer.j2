@@ -1,0 +1,12 @@
+# Managed by Ansible (infra/ansible/roles/app).
+[Unit]
+Description=Vendra: {{ item.description }}, on schedule
+
+[Timer]
+OnCalendar={{ item.schedule }}
+# A run missed while the host was down happens at the next boot.
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target

@@ -3,6 +3,9 @@
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="vendor/autoload.php"
          colors="true"
+         failOnWarning="true"
+         failOnDeprecation="true"
+         cacheDirectory=".phpunit.cache"
 >
     <testsuites>
         <testsuite name="Unit">
@@ -11,26 +14,61 @@
         <testsuite name="Feature">
             <directory>tests/Feature</directory>
         </testsuite>
+        <testsuite name="Modules">
+            <directory>app/Modules/*/Tests</directory>
+        </testsuite>
     </testsuites>
     <source>
         <include>
             <directory>app</directory>
         </include>
+        <exclude>
+            <directory>app/Modules/*/Tests</directory>
+        </exclude>
     </source>
+    <!--
+        Inside the Compose stack every .env value is a real environment variable.
+        Unforced, they win, and the suite would run as APP_ENV=local against the
+        development database and the shared Redis cache. So everything that decides
+        WHERE tests read and write is forced, and written to $_SERVER with <server>,
+        because Laravel reads $_SERVER before $_ENV. Only DB_HOST and DB_PORT stay
+        overridable, so CI and the container can point at their own server.
+        TestEnvironmentTest fails if this ever regresses.
+    -->
     <php>
-        <env name="APP_ENV" value="testing"/>
-        <env name="APP_MAINTENANCE_DRIVER" value="file"/>
-        <env name="BCRYPT_ROUNDS" value="4"/>
-        <env name="BROADCAST_CONNECTION" value="null"/>
-        <env name="CACHE_STORE" value="array"/>
-        <env name="DB_CONNECTION" value="sqlite"/>
-        <env name="DB_DATABASE" value=":memory:"/>
-        <env name="DB_URL" value=""/>
-        <env name="MAIL_MAILER" value="array"/>
-        <env name="QUEUE_CONNECTION" value="sync"/>
-        <env name="SESSION_DRIVER" value="array"/>
-        <env name="PULSE_ENABLED" value="false"/>
-        <env name="TELESCOPE_ENABLED" value="false"/>
-        <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <server name="APP_ENV" value="testing" force="true"/>
+        <server name="APP_DEBUG" value="true" force="true"/>
+        <server name="APP_MAINTENANCE_DRIVER" value="file" force="true"/>
+        <server name="BCRYPT_ROUNDS" value="4" force="true"/>
+        <!-- argon2id at the cheapest legal cost: password hashing must not dominate test time. -->
+        <server name="ARGON_MEMORY" value="1024" force="true"/>
+        <server name="ARGON_TIME" value="1" force="true"/>
+        <server name="ARGON_THREADS" value="1" force="true"/>
+        <server name="BROADCAST_CONNECTION" value="null" force="true"/>
+        <server name="CACHE_STORE" value="array" force="true"/>
+        <!--
+            Tests always run against a real PostgreSQL: row-level security, locking and
+            sequences behave differently on SQLite.
+        -->
+        <server name="DB_CONNECTION" value="pgsql" force="true"/>
+        <env name="DB_HOST" value="postgres"/>
+        <env name="DB_PORT" value="5432"/>
+        <server name="DB_DATABASE" value="vendra_test" force="true"/>
+        <server name="DB_USERNAME" value="vendra" force="true"/>
+        <server name="DB_PASSWORD" value="secret" force="true"/>
+        <server name="DB_URL" value="" force="true"/>
+        <server name="LOG_STACK" value="single" force="true"/>
+        <server name="MAIL_MAILER" value="array" force="true"/>
+        <server name="QUEUE_CONNECTION" value="sync" force="true"/>
+        <!-- Listeners run before the request returns, so tests see their effects. -->
+        <server name="OUTBOX_AFTER_COMMIT" value="inline" force="true"/>
+        <!-- Indexing in-process; tests against Meilisearch itself switch engines
+             and use their own index prefix (Tests\Support\UsesMeilisearch). -->
+        <server name="SEARCH_ENGINE" value="memory" force="true"/>
+        <server name="SEARCH_INDEX_PREFIX" value="test_" force="true"/>
+        <server name="SESSION_DRIVER" value="array" force="true"/>
+        <server name="PULSE_ENABLED" value="false" force="true"/>
+        <server name="TELESCOPE_ENABLED" value="false" force="true"/>
+        <server name="NIGHTWATCH_ENABLED" value="false" force="true"/>
     </php>
 </phpunit>

@@ -1,6 +1,8 @@
 <?php
 
-use App\Models\User;
+declare(strict_types=1);
+
+use App\Modules\Identity\Infrastructure\Models\User;
 
 return [
 
@@ -41,6 +43,11 @@ return [
         'web' => [
             'driver' => 'session',
             'provider' => 'users',
+        ],
+
+        // Machine credentials (vendra_sk_...). Driver registered by the Identity module.
+        'api-key' => [
+            'driver' => 'api-key',
         ],
     ],
 

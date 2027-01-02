@@ -1,0 +1,232 @@
+# Base stack. Production-shaped: no bind mounts, no host ports except nginx.
+# compose.override.yaml (loaded automatically) adds the local-development conveniences.
+
+name: vendra
+
+x-app: &app
+  image: ${APP_IMAGE:-vendra/api}:${APP_IMAGE_TAG:-local}
+  build:
+    context: .
+    dockerfile: docker/app/Dockerfile
+    target: ${APP_BUILD_TARGET:-prod}
+  env_file: .env
+  environment:
+    DB_HOST: postgres
+    REDIS_HOST: redis
+    MAIL_HOST: mailpit
+    MEILISEARCH_HOST: http://meilisearch:7700
+    # Tracing (docs/observability.md). Inert while OTEL_SDK_DISABLED=true.
+    OTEL_PHP_AUTOLOAD_ENABLED: "true"
+    OTEL_TRACES_EXPORTER: otlp
+    OTEL_METRICS_EXPORTER: none
+    OTEL_LOGS_EXPORTER: none
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    OTEL_EXPORTER_OTLP_PROTOCOL: http/json
+    OTEL_EXPORTER_OTLP_TIMEOUT: "2000"
+    OTEL_PROPAGATORS: tracecontext,baggage
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+      # Written into every log line, so the collector knows whose it is.
+      labels: "com.docker.compose.project,com.docker.compose.service"
+
+services:
+  app:
+    <<: *app
+
+  nginx:
+    image: ${APP_IMAGE:-vendra/api}-web:${APP_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: docker/app/Dockerfile
+      target: web
+    environment:
+      # nginx renders /etc/nginx/templates with it (docker/nginx).
+      PHP_FPM_UPSTREAM: app:9000
+    ports:
+      - "${APP_PORT:-8080}:80"
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      # Readiness: healthy only while every dependency is usable
+      # (docs/observability.md). Liveness is GET /up.
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1/health > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  worker:
+    <<: *app
+    # Horizon: one supervisor per queue (config/horizon.php).
+    command: ["php", "artisan", "horizon"]
+    healthcheck:
+      disable: true
+    stop_grace_period: 60s
+
+  # Publishes recorded domain events (ADR 0010). Any number may run.
+  outbox-relay:
+    <<: *app
+    command: ["php", "artisan", "outbox:relay", "--max-time=3600"]
+    healthcheck:
+      disable: true
+    stop_grace_period: 30s
+
+  scheduler:
+    <<: *app
+    command: ["php", "artisan", "schedule:work"]
+    healthcheck:
+      disable: true
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      # Superuser for administration; the app connects as the restricted role
+      # created by docker/postgres/init/01-roles.sh.
+      POSTGRES_DB: ${DB_DATABASE:-vendra}
+      POSTGRES_USER: ${DB_ADMIN_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?DB_ADMIN_PASSWORD must be set in .env}
+      POSTGRES_INITDB_ARGS: "--data-checksums"
+      APP_DB_USER: ${DB_USERNAME:-vendra}
+      APP_DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_ADMIN_USERNAME:-postgres} -d ${DB_DATABASE:-vendra}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.12
+    environment:
+      MEILI_MASTER_KEY: ${MEILISEARCH_KEY:?MEILISEARCH_KEY must be set in .env}
+      MEILI_ENV: ${MEILI_ENV:-production}
+      MEILI_NO_ANALYTICS: "true"
+    volumes:
+      - meilisearch-data:/meili_data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:7700/health > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:latest
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
+    restart: unless-stopped
+
+  # --- Observability (docs/observability.md) --------------------------------
+  # Opt-in: docker compose --profile observability up -d
+  # The app only needs OTEL_SDK_DISABLED=false to send traces; logs are read
+  # from the containers' output either way.
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.115.1
+    profiles: ["observability"]
+    command: ["--config=/etc/otelcol/config.yaml"]
+    # Docker's log files are root's.
+    user: "0:0"
+    environment:
+      DEPLOYMENT_ENVIRONMENT: ${APP_ENV:-production}
+    volumes:
+      - ./docker/observability/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    depends_on:
+      - tempo
+      - loki
+    restart: unless-stopped
+
+  # The image runs as an unprivileged user that cannot write a fresh volume.
+  tempo-init:
+    image: grafana/tempo:2.6.1
+    profiles: ["observability"]
+    user: root
+    entrypoint: ["chown", "10001:10001", "/var/tempo"]
+    volumes:
+      - tempo-data:/var/tempo
+
+  tempo:
+    image: grafana/tempo:2.6.1
+    profiles: ["observability"]
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./docker/observability/tempo.yaml:/etc/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    depends_on:
+      tempo-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  loki:
+    image: grafana/loki:3.3.2
+    profiles: ["observability"]
+    command: ["-config.file=/etc/loki/config.yaml"]
+    volumes:
+      - ./docker/observability/loki.yaml:/etc/loki/config.yaml:ro
+      - loki-data:/loki
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    profiles: ["observability"]
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD must be set in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/vendra-overview.json
+      # Alert notifications (provisioning/alerting). The placeholders keep the
+      # rules provisioned on a machine that has nowhere to send them.
+      GF_SMTP_ENABLED: "true"
+      GF_SMTP_HOST: ${GRAFANA_SMTP_HOST:-mailpit:1025}
+      GF_SMTP_USER: ${GRAFANA_SMTP_USER:-}
+      GF_SMTP_PASSWORD: ${GRAFANA_SMTP_PASSWORD:-}
+      GF_SMTP_FROM_ADDRESS: ${GRAFANA_SMTP_FROM:-alerts@vendra.local}
+      GF_SMTP_SKIP_VERIFY: ${GRAFANA_SMTP_SKIP_VERIFY:-true}
+      ALERT_EMAIL: ${ALERT_EMAIL:-on-call@vendra.local}
+      ALERT_SLACK_WEBHOOK_URL: ${ALERT_SLACK_WEBHOOK_URL:-https://hooks.slack.invalid/not-configured}
+    volumes:
+      - ./docker/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - loki
+      - tempo
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  redis-data:
+  meilisearch-data:
+  tempo-data:
+  loki-data:
+  grafana-data:

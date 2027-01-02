@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+#
+# bin/backup
+#
+# Dumps the database (custom format, compressed) straight into object
+# storage, then deletes dumps older than BACKUP_RETENTION_DAYS. Run nightly by
+# the vendra-backup systemd timer (infra/ansible/roles/app); by hand any time.
+#
+#   s3://$BACKUP_BUCKET/postgres/<APP_ENV>/<UTC timestamp>.dump
+#
+# The dump never touches the server's disk: pg_dump streams into the upload.
+
+source "$(dirname "$0")/lib.sh"
+
+bucket="$(env_value BACKUP_BUCKET)"
+[[ -n "$bucket" ]] || die "BACKUP_BUCKET is not set in .env"
+
+environment="$(env_value APP_ENV)"
+database="$(env_value DB_DATABASE)"
+database="${database:-vendra}"
+admin="$(env_value DB_ADMIN_USERNAME)"
+admin="${admin:-postgres}"
+retention="$(env_value BACKUP_RETENTION_DAYS)"
+retention="${retention:-30}"
+prefix="postgres/${environment:-unknown}"
+key="$prefix/$(date -u +%Y-%m-%dT%H%M%SZ).dump"
+
+# The AWS CLI in a container, pointed at whatever S3-compatible store .env names.
+s3() {
+    docker run --rm -i \
+        -e AWS_ACCESS_KEY_ID="$(env_value AWS_ACCESS_KEY_ID)" \
+        -e AWS_SECRET_ACCESS_KEY="$(env_value AWS_SECRET_ACCESS_KEY)" \
+        -e AWS_DEFAULT_REGION="$(env_value AWS_DEFAULT_REGION)" \
+        amazon/aws-cli:2.22.35 --endpoint-url "$(env_value AWS_ENDPOINT)" "$@"
+}
+
+started="$(date +%s)"
+log "dumping $database to s3://$bucket/$key"
+
+compose exec -T postgres pg_dump -U "$admin" -Fc -Z 6 "$database" \
+    | s3 s3 cp - "s3://$bucket/$key" --only-show-errors
+
+size="$(s3 s3 ls "s3://$bucket/$key" | awk '{print $3}')"
+[[ "${size:-0}" -gt 0 ]] || die "the uploaded dump is empty"
+
+log "uploaded $(( size / 1024 )) KiB in $(( $(date +%s) - started ))s"
+
+# Retention. A lifecycle rule on the bucket does the same and is preferable
+# where the store has them; this keeps stores without them from filling up.
+cutoff="$(date -u -d "-${retention} days" +%Y-%m-%dT%H%M%SZ)"
+s3 s3 ls "s3://$bucket/$prefix/" | awk '{print $4}' | while read -r name; do
+    if [[ -n "$name" && "${name%.dump}" < "$cutoff" ]]; then
+        s3 s3 rm "s3://$bucket/$prefix/$name" --only-show-errors
+        log "removed $name (older than $retention days)"
+    fi
+done
+
+record "backup $key ${size}B $(( $(date +%s) - started ))s"

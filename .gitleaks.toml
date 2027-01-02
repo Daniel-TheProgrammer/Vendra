@@ -1,0 +1,23 @@
+# Secret scanning (CI job "Secrets", docs/security-checklist.md).
+# Gitleaks' default rules, minus values that look like secrets by design.
+# Every entry says why; add one only for a value that is not a credential.
+
+title = "Vendra"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic test values and public identifiers"
+paths = [
+    # Hand-written Stripe API responses; their client_secret values were never issued.
+    '''^tests/Fixtures/stripe/[^/]+\.json$''',
+    # Fake keys: a 31-character sk_test_ (real ones are ~107) used against a faked
+    # HTTP client, and sk_live_/rk_live_ strings proving live keys are refused.
+    '''^app/Modules/Payments/Tests/Feature/StripeGatewayContractTest\.php$''',
+]
+regexTarget = "line"
+regexes = [
+    # The uid Vendra gives the Meilisearch search key it creates: an identifier, not the key.
+    '''^MEILISEARCH_SEARCH_KEY_UID=[0-9a-f-]{36}$''',
+]

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+#
+# bin/rollback [tag]
+#
+# Puts the previous release (or the given tag) back, with the same blue/green
+# switch as a deploy and without running migrations: a release's migrations
+# only expand the schema (ADR 0014), so the previous code works against it.
+# docs/runbooks/rollback.md.
+
+source "$(dirname "$0")/lib.sh"
+
+target="${1:-$(release_value PREVIOUS_TAG)}"
+current="$(release_value CURRENT_TAG)"
+
+[[ -n "$target" ]] || die "no previous release recorded; name a tag: bin/rollback <tag>"
+[[ "$target" != "$current" ]] || die "$target is already live"
+
+log "rolling back from ${current:-nothing} to $target"
+record "rollback $current -> $target"
+
+"$ROOT/bin/deploy" "$target" --skip-migrations

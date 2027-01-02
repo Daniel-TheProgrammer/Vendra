@@ -1,0 +1,30 @@
+# The edge (docs/deployment.md): TLS from Let's Encrypt, HTTP/1.1, 2 and 3,
+# and the one place that decides which colour serves.
+#
+# state/caddy is written by bin/deploy and mounted at /etc/caddy/live:
+#   upstream          the live colour: "reverse_proxy web-blue:80"
+#   sites/*.caddy     optional extra sites (staging's webhook receiver)
+#
+# A switch rewrites `upstream` and reloads: requests in flight finish on the
+# old colour, new ones go to the new one.
+
+{
+	email {$ACME_EMAIL}
+	servers {
+		# The Docker network: X-Forwarded-For from here is not the client.
+		trusted_proxies static private_ranges
+	}
+}
+
+{$APP_DOMAIN} {
+	encode zstd gzip
+
+	import /etc/caddy/live/upstream
+
+	log {
+		output stdout
+		format json
+	}
+}
+
+import /etc/caddy/live/sites/*.caddy

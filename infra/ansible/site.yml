@@ -1,0 +1,33 @@
+# Prepares a server to run the Vendra stack (infra/README.md).
+#
+#   ansible-galaxy collection install -r requirements.yml
+#   ansible-playbook -i inventory.yml site.yml -u root              # first run, fresh server
+#   ansible-playbook -i inventory.yml site.yml -u ops --become      # every run after
+#
+# Idempotent: run it again after changing anything here. It prepares the host
+# only; what runs on it arrives with each deploy (deploy/, cd-*.yml).
+
+- name: Vendra hosts
+  hosts: all
+  become: true
+
+  pre_tasks:
+    - name: Ubuntu 24.04 is the supported system
+      ansible.builtin.assert:
+        that:
+          - ansible_distribution == 'Ubuntu'
+          - ansible_distribution_version is version('24.04', '>=')
+        fail_msg: "This playbook targets Ubuntu 24.04 LTS; {{ ansible_distribution }} {{ ansible_distribution_version }} is untested."
+
+    - name: Someone can still log in after SSH is hardened
+      ansible.builtin.assert:
+        that:
+          - admin_authorized_keys | length > 0
+          - deploy_authorized_keys | length > 0
+        fail_msg: Set admin_authorized_keys and deploy_authorized_keys (group_vars) before running; password and root logins are turned off.
+
+  roles:
+    - base
+    - docker
+    - firewall
+    - app
