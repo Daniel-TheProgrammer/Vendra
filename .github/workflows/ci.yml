@@ -262,7 +262,7 @@ jobs:
       # develop-<sha> for staging, the version for production.
       - name: Image metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ steps.image.outputs.name }}
           tags: |
@@ -273,7 +273,7 @@ jobs:
 
       - name: Web image metadata
         id: meta-web
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ steps.image.outputs.name }}-web
           tags: |
